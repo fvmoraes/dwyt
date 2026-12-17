@@ -38,12 +38,12 @@ const (
 
 // Epistemic classes (A.07): what kind of claim the memory makes.
 const (
-	ClassFact        = "fact"
-	ClassHypothesis  = "hypothesis"
-	ClassPreference  = "preference"
-	ClassSuggestion  = "suggestion"
-	ClassDecision    = "decision"
-	ClassTemporary   = "temporary"
+	ClassFact       = "fact"
+	ClassHypothesis = "hypothesis"
+	ClassPreference = "preference"
+	ClassSuggestion = "suggestion"
+	ClassDecision   = "decision"
+	ClassTemporary  = "temporary"
 )
 
 // Categories aligned with the existing vault areas (A.06/A.07).
@@ -63,10 +63,10 @@ const (
 
 // Scopes (A.25).
 const (
-	ScopeSession = "session"
-	ScopeProject = "project"
+	ScopeSession  = "session"
+	ScopeProject  = "project"
 	ScopePersonal = "personal"
-	ScopeGlobal  = "global"
+	ScopeGlobal   = "global"
 )
 
 // ModelVersion identifies the embedder that produced a stored vector, so a
@@ -76,41 +76,41 @@ const ModelVersion = "hash-v1"
 // Memory is one indexed unit of knowledge. Path points at the Markdown note
 // inside the project vault — the durable artifact.
 type Memory struct {
-	ID         string            `json:"id"`
-	ProjectID  string            `json:"project_id"`
-	Path       string            `json:"path"`
-	Title      string            `json:"title"`
-	Category   string            `json:"category"`
-	Epistemic  string            `json:"epistemic"`
-	Origin     string            `json:"origin"`
-	Agent      string            `json:"agent,omitempty"`
-	Session    string            `json:"session,omitempty"`
-	Scope      string            `json:"scope"`
-	State      string            `json:"state"`
-	Version    int               `json:"version"`
-	Superseded string            `json:"superseded_by,omitempty"`
-	Words      int               `json:"words"`
-	Hash       string            `json:"hash"`
-	MTime      int64             `json:"mtime"`
-	Size       int64             `json:"size"`
-	CreatedAt  int64             `json:"created_at"`
-	UpdatedAt  int64             `json:"updated_at"`
-	RetrievedAt int64            `json:"retrieved_at,omitempty"`
-	UseCount   int               `json:"use_count"`
-	Relevance  float64           `json:"relevance"`
-	Confidence string            `json:"confidence"` // confirmed | inferred (heuristic)
-	Entities   []string          `json:"entities,omitempty"`
-	Provenance map[string]string `json:"provenance,omitempty"`
-	Vector     []byte            `json:"-"`
-	ModelVersion string          `json:"model_version,omitempty"`
-	Body       string            `json:"-"` // only loaded for FTS/snippets
+	ID           string            `json:"id"`
+	ProjectID    string            `json:"project_id"`
+	Path         string            `json:"path"`
+	Title        string            `json:"title"`
+	Category     string            `json:"category"`
+	Epistemic    string            `json:"epistemic"`
+	Origin       string            `json:"origin"`
+	Agent        string            `json:"agent,omitempty"`
+	Session      string            `json:"session,omitempty"`
+	Scope        string            `json:"scope"`
+	State        string            `json:"state"`
+	Version      int               `json:"version"`
+	Superseded   string            `json:"superseded_by,omitempty"`
+	Words        int               `json:"words"`
+	Hash         string            `json:"hash"`
+	MTime        int64             `json:"mtime"`
+	Size         int64             `json:"size"`
+	CreatedAt    int64             `json:"created_at"`
+	UpdatedAt    int64             `json:"updated_at"`
+	RetrievedAt  int64             `json:"retrieved_at,omitempty"`
+	UseCount     int               `json:"use_count"`
+	Relevance    float64           `json:"relevance"`
+	Confidence   string            `json:"confidence"` // confirmed | inferred (heuristic)
+	Entities     []string          `json:"entities,omitempty"`
+	Provenance   map[string]string `json:"provenance,omitempty"`
+	Vector       []byte            `json:"-"`
+	ModelVersion string            `json:"model_version,omitempty"`
+	Body         string            `json:"-"` // only loaded for FTS/snippets
 }
 
 // Event is the processing log entry (A.03/A.27) — engine history, not knowledge.
 type Event struct {
 	ID     int64  `json:"id"`
 	At     int64  `json:"at"`
-	Kind   string `json:"kind"`   // capture|dedup|consolidate|decay|lint|restore|dream|error
+	Kind   string `json:"kind"` // capture|dedup|consolidate|decay|lint|restore|dream|error
 	Ref    string `json:"ref,omitempty"`
 	Detail string `json:"detail,omitempty"`
 }

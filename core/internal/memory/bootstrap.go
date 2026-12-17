@@ -104,8 +104,8 @@ func (e *Engine) bootstrapBuild(ctx context.Context, projectID, root string) (in
 // compact note. Only synthesized conclusions are stored.
 func (e *Engine) bootstrapArchitecture(ctx context.Context, projectID string, arch json.RawMessage) (int, error) {
 	var payload struct {
-		Languages  []string `json:"languages"`
-		Packages   []string `json:"packages"`
+		Languages   []string `json:"languages"`
+		Packages    []string `json:"packages"`
 		EntryPoints []string `json:"entry_points"`
 	}
 	if err := json.Unmarshal(arch, &payload); err != nil {

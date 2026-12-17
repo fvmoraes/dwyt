@@ -10,7 +10,7 @@ import (
 // Lifecycle (A.21): transitions are deterministic and reversible. Architectural
 // decisions do not decay by age; temporaries do. Nothing is ever deleted.
 var decayRules = []struct {
-	category string
+	category         string
 	dormantAfterDays int64 // 0 = never decays
 }{
 	{CatDecision, 0},

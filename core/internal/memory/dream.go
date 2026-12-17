@@ -19,8 +19,8 @@ import (
 // provider, and produces *proposals* into the review queue — never direct
 // edits of confirmed knowledge.
 type DreamConfig struct {
-	Enabled     bool   `json:"enabled"`       // default false
-	ProviderURL string `json:"provider_url"`  // e.g. local Ollama or an OpenAI-compatible endpoint
+	Enabled     bool   `json:"enabled"`      // default false
+	ProviderURL string `json:"provider_url"` // e.g. local Ollama or an OpenAI-compatible endpoint
 	Model       string `json:"model,omitempty"`
 	APIKeyEnv   string `json:"api_key_env,omitempty"` // env var NAME holding the key; value never stored
 	MaxTokens   int    `json:"max_tokens"`            // per run, default 1200
@@ -41,13 +41,13 @@ type DreamAction struct {
 
 // DreamProposal is the review-queued outcome. It never mutates the vault.
 type DreamProposal struct {
-	ID       int64          `json:"id,omitempty"`
-	Kind     string         `json:"kind"`
-	Topic    string         `json:"topic,omitempty"`
-	Proposal string         `json:"proposal"`
-	Sources  []string       `json:"sources,omitempty"`
-	At       int64          `json:"at"`
-	Status   string         `json:"status"` // proposed|applied|rejected
+	ID       int64    `json:"id,omitempty"`
+	Kind     string   `json:"kind"`
+	Topic    string   `json:"topic,omitempty"`
+	Proposal string   `json:"proposal"`
+	Sources  []string `json:"sources,omitempty"`
+	At       int64    `json:"at"`
+	Status   string   `json:"status"` // proposed|applied|rejected
 }
 
 // dreamState guards concurrency and carries the runtime config.

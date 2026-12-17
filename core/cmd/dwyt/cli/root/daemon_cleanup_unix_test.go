@@ -87,9 +87,9 @@ func TestStopRejectsUnverifiedDaemon(t *testing.T) {
 		{name: "restart without record", stop: stopDaemonProcess},
 		{name: "restart with decimal pid", record: "%d\n", stop: stopDaemonProcess},
 		{
-			name: "restart with reused pid",
+			name:   "restart with reused pid",
 			record: `{"version":1,"pid":%d,"executable_identity":"old","start_time_token":"old"}`,
-			stop: stopDaemonProcess,
+			stop:   stopDaemonProcess,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

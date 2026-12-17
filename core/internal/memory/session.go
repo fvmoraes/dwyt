@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -64,8 +65,12 @@ func (e *Engine) Briefing(ctx context.Context, projectID, goal string, budgetWor
 	}
 
 	// 2. Recent confirmed decisions (permanent knowledge the agent needs).
+	// Bootstrap-synthesized notes are skipped: that knowledge is already
+	// available live through dwyt_codebase, and the spec forbids briefing the
+	// agent with what its own context already carries.
 	drows, err := e.store.db.Query(
 		`SELECT id FROM memory_meta WHERE project_id = ? AND category = 'decision' AND state = 'active'
+		 AND origin != 'bootstrap'
 		 ORDER BY confidence = 'confirmed' DESC, updated_at DESC LIMIT 5`, projectID)
 	if err == nil {
 		for drows.Next() {
@@ -90,6 +95,9 @@ func (e *Engine) Briefing(ctx context.Context, projectID, goal string, budgetWor
 		})
 		if err == nil {
 			for _, r := range results {
+				if r.Origin == "bootstrap" {
+					continue // already available through dwyt_codebase
+				}
 				if !add(r) {
 					break
 				}
@@ -97,6 +105,9 @@ func (e *Engine) Briefing(ctx context.Context, projectID, goal string, budgetWor
 		}
 	}
 	out.Pending = filterKind(out.Items, "pending")
+	// The briefing's own token cost is operational data: persisted so the
+	// dashboard can show the last measured cost (A.29/A.28).
+	_ = e.store.Record("briefing_tokens", projectID, fmt.Sprintf("%d", out.WordsUsed))
 	return out, nil
 }
 
@@ -116,19 +127,19 @@ func filterKind(items []Result, kind string) []Result {
 // Handoff (A.12): structured context transfer. Sanitized before persisting,
 // scoped to one project, never carries credentials.
 type Handoff struct {
-	Path       string   `json:"path,omitempty"`
-	Goal       string   `json:"goal"`
-	State      string   `json:"state"`
-	Decisions  []string `json:"decisions,omitempty"`
+	Path         string   `json:"path,omitempty"`
+	Goal         string   `json:"goal"`
+	State        string   `json:"state"`
+	Decisions    []string `json:"decisions,omitempty"`
 	Restrictions []string `json:"restrictions,omitempty"`
-	Files      []string `json:"files,omitempty"`
-	Changes    []string `json:"changes,omitempty"`
-	Pending    []string `json:"pending,omitempty"`
-	Tests      []string `json:"tests,omitempty"`
-	Next       []string `json:"next,omitempty"`
-	FromAgent  string   `json:"from_agent,omitempty"`
-	CreatedAt  int64    `json:"created_at,omitempty"`
-	Summary    string   `json:"summary,omitempty"`
+	Files        []string `json:"files,omitempty"`
+	Changes      []string `json:"changes,omitempty"`
+	Pending      []string `json:"pending,omitempty"`
+	Tests        []string `json:"tests,omitempty"`
+	Next         []string `json:"next,omitempty"`
+	FromAgent    string   `json:"from_agent,omitempty"`
+	CreatedAt    int64    `json:"created_at,omitempty"`
+	Summary      string   `json:"summary,omitempty"`
 }
 
 func (h Handoff) render() string {
@@ -280,19 +291,19 @@ func (e *Engine) SaveCheckpoint(projectID, agent, session, goal, pending string)
 		"",
 	}, "\n")
 	m := &Memory{
-		ProjectID: projectID,
-		Path:      path,
-		Title:     "Checkpoint " + cleanGoal,
-		Category:  CatCheckpoint,
-		Epistemic: ClassTemporary,
-		Origin:    "hook:compaction:" + strings.ToLower(agent),
-		Agent:     agent,
-		Session:   session,
-		Scope:     ScopeSession,
-		Hash:      sha256hex(body),
-		MTime:     now,
-		Size:      int64(len(body)),
-		Words:     countWords(body),
+		ProjectID:  projectID,
+		Path:       path,
+		Title:      "Checkpoint " + cleanGoal,
+		Category:   CatCheckpoint,
+		Epistemic:  ClassTemporary,
+		Origin:     "hook:compaction:" + strings.ToLower(agent),
+		Agent:      agent,
+		Session:    session,
+		Scope:      ScopeSession,
+		Hash:       sha256hex(body),
+		MTime:      now,
+		Size:       int64(len(body)),
+		Words:      countWords(body),
 		Provenance: map[string]string{"agent": agent, "session": session},
 	}
 	m.ID = MemoryID(projectID, path)
@@ -448,32 +459,33 @@ func (e *Engine) Export(projectID string) (string, error) {
 // ── Engine stats for the dashboard (A.29) ───────────────────────────────────
 
 type EngineStats struct {
-	Total      int            `json:"total"`
-	ByState    map[string]int `json:"by_state"`
-	ByCategory map[string]int `json:"by_category"`
-	Captures   int            `json:"captures_auto"`
-	QueriesLexical int        `json:"queries_lexical"`
-	QueriesSemantic int       `json:"queries_semantic"`
-	Handoffs   int            `json:"handoffs"`
-	Consolidations int        `json:"consolidations"`
-	Duplicates int            `json:"duplicates_found"`
-	RetrieveP50Ms float64    `json:"retrieve_p50_ms"`
-	SpoolPending int          `json:"spool_pending"`
-	MessagesOpen int          `json:"messages_open"`
-	StorageBytes int64       `json:"storage_bytes"`
-	SemanticEnabled bool     `json:"semantic_enabled"`
-	EmbedModel string        `json:"embed_model"`
-	Dreaming   string        `json:"dreaming"` // off|enabled
-	GraphEdges int            `json:"graph_edges"`
+	Total              int            `json:"total"`
+	ByState            map[string]int `json:"by_state"`
+	ByCategory         map[string]int `json:"by_category"`
+	Captures           int            `json:"captures_auto"`
+	QueriesLexical     int            `json:"queries_lexical"`
+	QueriesSemantic    int            `json:"queries_semantic"`
+	Handoffs           int            `json:"handoffs"`
+	Consolidations     int            `json:"consolidations"`
+	Duplicates         int            `json:"duplicates_found"`
+	RetrieveP50Ms      float64        `json:"retrieve_p50_ms"`
+	LastBriefingTokens int            `json:"last_briefing_tokens"`
+	SpoolPending       int            `json:"spool_pending"`
+	MessagesOpen       int            `json:"messages_open"`
+	StorageBytes       int64          `json:"storage_bytes"`
+	SemanticEnabled    bool           `json:"semantic_enabled"`
+	EmbedModel         string         `json:"embed_model"`
+	Dreaming           string         `json:"dreaming"` // off|enabled
+	GraphEdges         int            `json:"graph_edges"`
 }
 
 func (e *Engine) Stats(projectID string) (*EngineStats, error) {
 	s := &EngineStats{
-		ByState:    map[string]int{},
-		ByCategory: map[string]int{},
+		ByState:         map[string]int{},
+		ByCategory:      map[string]int{},
 		SemanticEnabled: e.semantic,
-		EmbedModel: ModelVersion,
-		Dreaming:   e.dreamingLabel(),
+		EmbedModel:      ModelVersion,
+		Dreaming:        e.dreamingLabel(),
 	}
 	if e.dreamConfig != nil && e.dreamConfig.Enabled {
 		s.Dreaming = "enabled"
@@ -500,10 +512,10 @@ func (e *Engine) Stats(projectID string) (*EngineStats, error) {
 	s.Captures, _ = count(`SELECT COUNT(*) FROM memory_meta WHERE project_id = ? AND origin LIKE 'hook:%'`, projectID)
 	s.Handoffs, _ = count(`SELECT COUNT(*) FROM memory_meta WHERE project_id = ? AND category = 'handoff'`, projectID)
 	s.Consolidations, _ = count(`SELECT COUNT(*) FROM memory_meta WHERE project_id = ? AND origin = 'consolidation'`, projectID)
-	s.QueriesLexical, _ = count(`SELECT COUNT(DISTINCT query) FROM memory_use WHERE kind = 'retrieve' AND at > ?`, time.Now().AddDate(0,0,-7).Unix())
+	s.QueriesLexical, _ = count(`SELECT COUNT(DISTINCT query) FROM memory_use WHERE kind = 'retrieve' AND at > ?`, time.Now().AddDate(0, 0, -7).Unix())
 	// Semantic queries are the subset of retrieves where a semantic match fired.
 	s.QueriesSemantic, _ = count(`SELECT COUNT(*) FROM memory_events WHERE kind = 'retrieve_semantic' AND at > ?`,
-		time.Now().AddDate(0,0,-7).Unix())
+		time.Now().AddDate(0, 0, -7).Unix())
 	s.Duplicates, _ = count(`SELECT COUNT(*) FROM (SELECT hash FROM memory_meta WHERE project_id = ? AND state = 'active' GROUP BY hash HAVING COUNT(*) > 1)`, projectID)
 	s.SpoolPending, _ = count(`SELECT COUNT(*) FROM memory_spool WHERE next_at <= ?`, time.Now().Unix())
 	s.MessagesOpen, _ = count(`SELECT COUNT(*) FROM memory_messages WHERE project_id = ? AND resolved = 0`, projectID)
@@ -531,6 +543,15 @@ func (e *Engine) Stats(projectID string) (*EngineStats, error) {
 	if len(lat) > 0 {
 		sortFloats(lat)
 		s.RetrieveP50Ms = lat[len(lat)/2]
+	}
+	// Last measured briefing cost (A.29: operational cost, real not estimated).
+	var lastBriefing string
+	if err := e.store.db.QueryRow(
+		`SELECT detail FROM memory_events WHERE kind = 'briefing_tokens' AND ref = ? ORDER BY at DESC LIMIT 1`,
+		projectID).Scan(&lastBriefing); err == nil {
+		if v, convErr := strconv.Atoi(lastBriefing); convErr == nil {
+			s.LastBriefingTokens = v
+		}
 	}
 	return s, nil
 }

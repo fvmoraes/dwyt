@@ -96,6 +96,13 @@ export default function CardObsidian(props: Props) {
   const stat = (v: number | undefined) => (typeof v === 'number' ? String(v) : '-')
   const stateCount = (s: string) => (mi?.by_state && typeof mi.by_state[s] === 'number' ? String(mi.by_state[s]) : '-')
 
+  // Knowledge distribution (A.29): top categories by real count, proportional
+  // to the indexed total. Nothing invented — an empty base renders nothing.
+  const topCategories = mi && mi.total > 0
+    ? Object.entries(mi.by_category).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, 4)
+    : []
+  const topCategoriesMax = topCategories.length > 0 ? topCategories[0][1] : 1
+
   return (
     <details className="card">
       <summary>
@@ -131,6 +138,7 @@ export default function CardObsidian(props: Props) {
           <Row label={t.miConflictingLabel} value={stateCount('conflicting')} />
           <Row label={t.miCapturesLabel} value={mi ? stat(mi.captures_auto) : '-'} />
           <Row label={t.miQueriesLabel} value={mi ? `${stat(mi.queries_lexical)} / ${stat(mi.queries_semantic)}` : '-'} title={t.miQueriesHint} />
+          <Row label={t.miBriefingLabel} value={mi && mi.last_briefing_tokens > 0 ? `${mi.last_briefing_tokens} tok` : '-'} />
           <Row label={t.miHandoffsLabel} value={mi ? stat(mi.handoffs) : '-'} />
           <Row label={t.miConsolidationsLabel} value={mi ? stat(mi.consolidations) : '-'} />
           <Row label={t.miDuplicatesLabel} value={mi ? stat(mi.duplicates_found) : '-'} />
@@ -144,6 +152,19 @@ export default function CardObsidian(props: Props) {
           <Row label={t.expiringSoonLabel} value={expiring != null ? String(expiring) : '-'} />
           <Row label={t.unmanagedNotesLabel} value={unmanaged != null ? String(unmanaged) : '-'} />
         </div>
+        {mi && topCategories.length > 0 && (
+          <div style={{ marginTop: 6 }}>
+            <div className="block-title">{t.miDistributionLabel}</div>
+            {topCategories.map(([cat, count]) => (
+              <div key={cat} className="bar-row">
+                <span className="bar-name">{cat}</span>
+                <span className="bar-track"><span className="bar-fill" style={{ width: `${Math.round((count / topCategoriesMax) * 100)}%`, background: 'var(--mauve)' }} /></span>
+                <span className="bar-value">{count}</span>
+                <span className="bar-pct">{Math.round((count / mi.total) * 100)}%</span>
+              </div>
+            ))}
+          </div>
+        )}
         {!miAvailable && (
           <div style={{ marginTop: 8 }}><Strip kind="info">{t.miEngineUnavailable}</Strip></div>
         )}

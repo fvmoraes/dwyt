@@ -12,6 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/fvmoraes/dwyt/internal/integrate"
+	"github.com/fvmoraes/dwyt/internal/log"
 	"github.com/fvmoraes/dwyt/internal/memory"
 )
 
@@ -136,6 +138,48 @@ func memoryIngestSpool(ev memory.CaptureEvent) error {
 	return err
 }
 
+// removeMemoryHooksFromRegisteredProjects best-effort removes DWYT's hook
+// entries from every registered project before the home is wiped. Failures
+// are warnings: uninstall must always complete.
+func removeMemoryHooksFromRegisteredProjects() {
+	dbPath := filepath.Join(DwytHome, "dwyt.db")
+	if _, err := os.Stat(dbPath); err != nil {
+		return
+	}
+	db, err := sql.Open("sqlite", dbPath+"?_journal_mode=WAL&_busy_timeout=800")
+	if err != nil {
+		return
+	}
+	defer func() { _ = db.Close() }()
+	memStore, err := memory.New(db)
+	if err != nil {
+		return
+	}
+	_ = memStore
+	var projects []projectRow
+	{
+		rows, qErr := db.Query(`SELECT path FROM projects WHERE removed = 0`)
+		if qErr != nil {
+			return
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var path string
+			if rows.Scan(&path) == nil && path != "" {
+				projects = append(projects, projectRow{Path: path})
+			}
+		}
+	}
+	if err != nil {
+		return
+	}
+	for _, p := range projects {
+		if err := integrate.RemoveMemoryHooks(p.Path); err != nil {
+			log.Warn("memory hook removal failed", log.Fields{"project": p.Path, "error": err.Error()})
+		}
+	}
+}
+
 var memorySpoolCmd = &cobra.Command{
 	Use:   "spool",
 	Short: "Show pending spool events",
@@ -172,3 +216,5 @@ func init() {
 	memoryCmd.AddCommand(memoryIngestCmd)
 	memoryCmd.AddCommand(memorySpoolCmd)
 }
+
+type projectRow struct{ Path string }

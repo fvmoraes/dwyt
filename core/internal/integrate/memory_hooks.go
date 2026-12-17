@@ -25,9 +25,9 @@ const memoryHookCommand = "dwyt memory ingest"
 // hookEntry is the minimal shape Claude Code writes into settings.json hooks.
 // The command receives the event JSON on stdin.
 type claudeHookEntry struct {
-	Matcher  string                 `json:"matcher,omitempty"`
-	Hooks    []map[string]any       `json:"hooks"`
-	Extra    map[string]interface{} `json:"-"`
+	Matcher string                 `json:"matcher,omitempty"`
+	Hooks   []map[string]any       `json:"hooks"`
+	Extra   map[string]interface{} `json:"-"`
 }
 
 // SyncMemoryHooks wires DWYT memory capture into Claude Code's project hooks
@@ -266,6 +266,7 @@ func writeHookJSON(path string, value map[string]interface{}) error {
 	}
 	return os.Rename(tmp.Name(), path)
 }
+
 // MemoryHooksStatus reports whether the hook registration exists.
 func MemoryHooksStatus(projectPath string) bool {
 	path := filepath.Join(projectPath, ".claude", "settings.json")

@@ -208,6 +208,7 @@ var uninstallCmd = &cobra.Command{
 		fmt.Printf("  \u2551  DWYT \u2014 Uninstall                   \u2551\n")
 		fmt.Printf("  \u255A\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255D\n\n")
 		stopAllProcesses()
+		removeMemoryHooksFromRegisteredProjects()
 		cleanDWYTHome(e)
 		removeSymlinks(home)
 		removeRTKData(home)

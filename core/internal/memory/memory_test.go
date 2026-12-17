@@ -60,12 +60,12 @@ func TestSchemaIsIdempotent(t *testing.T) {
 func TestSanitizerRedactsSecrets(t *testing.T) {
 	eng, _ := testEngine(t)
 	cases := map[string]string{
-		"AKIAIOSFODNN7EXAMPLE key":     "aws_key",
+		"AKIAIOSFODNN7EXAMPLE key": "aws_key",
 		"-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----": "private_key",
-		"token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc123def456ghi": "jwt",
-		"github_pat_11ABCDEFGabcdefghij12345": "github_fine_grained",
-		"Authorization: bearer abcdef1234567890abcdef": "bearer",
-		"api_key = supersecretvalue123": "credential_assignment",
+		"token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc123def456ghi":         "jwt",
+		"github_pat_11ABCDEFGabcdefghij12345":                                 "github_fine_grained",
+		"Authorization: bearer abcdef1234567890abcdef":                        "bearer",
+		"api_key = supersecretvalue123":                                       "credential_assignment",
 	}
 	for text, want := range cases {
 		clean, found := eng.sanitizer.Sanitize(text)
@@ -361,11 +361,11 @@ func TestBudgetBoundsBriefing(t *testing.T) {
 func TestHandoffRoundTrip(t *testing.T) {
 	eng, vault := testEngine(t)
 	m, err := eng.SaveHandoff(projectID, Handoff{
-		Goal: "Concluir o motor de memória nativo",
-		State: "captura e busca prontas; dreaming pendente",
+		Goal:      "Concluir o motor de memória nativo",
+		State:     "captura e busca prontas; dreaming pendente",
 		Decisions: []string{"WAL para spool", "FTS5 para lexical"},
-		Files: []string{"internal/memory/engine.go"},
-		Pending: []string{"validar benchmarks"},
+		Files:     []string{"internal/memory/engine.go"},
+		Pending:   []string{"validar benchmarks"},
 		FromAgent: "claude",
 	})
 	if err != nil {
@@ -381,7 +381,7 @@ func TestHandoffRoundTrip(t *testing.T) {
 	}
 	// Sanitized: a secret in a field never reaches the note.
 	_, err = eng.SaveHandoff(projectID, Handoff{
-		Goal: "entregar credenciais",
+		Goal:  "entregar credenciais",
 		State: "api_key = sk-supersecretvalue12345",
 	})
 	if err != nil {
@@ -740,5 +740,47 @@ func TestEngineStatsRealNumbers(t *testing.T) {
 	}
 	if stats.SemanticEnabled != true || stats.EmbedModel != ModelVersion {
 		t.Fatalf("semantic metadata wrong: %+v", stats)
+	}
+}
+
+func TestBriefingSkipsBootstrapAndRecordsCost(t *testing.T) {
+	eng, _ := testEngine(t)
+	ctx := context.Background()
+	// Bootstrap notes duplicate what dwyt_codebase already provides live.
+	eng.writeNote(projectID, "00-project/architecture-summary.md", "# Architecture summary\n\nGo module com CLI e daemon Gin.\n")
+	eng.indexNote(projectID, MemoryID(projectID, "00-project/architecture-summary.md"),
+		NoteFile{Path: "00-project/architecture-summary.md", Title: "Architecture summary", MTime: time.Now().Unix(), Size: 50},
+		"# Architecture summary\n\nGo module com CLI e daemon Gin.\n")
+	// A real decision the briefing should surface instead.
+	eng.Capture(ctx, projectID, CaptureEvent{Agent: "claude", Session: "s", Kind: "tool",
+		Text: "Decisão: o briefing exclui conhecimento bootstrap que o codebase já entrega ao vivo."})
+
+	b, err := eng.Briefing(ctx, projectID, "arquitetura do projeto", 800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range b.Items {
+		if item.Origin == "bootstrap" {
+			t.Fatalf("bootstrap note leaked into the briefing: %+v", item)
+		}
+	}
+	found := false
+	for _, item := range b.Items {
+		if strings.Contains(item.Title, "briefing exclui") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("decision missing from briefing: %+v", b.Items)
+	}
+	if b.WordsUsed <= 0 {
+		t.Fatal("briefing words not measured")
+	}
+	stats, err := eng.Stats(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.LastBriefingTokens <= 0 {
+		t.Fatalf("briefing token cost not recorded: %+v", stats)
 	}
 }

@@ -524,7 +524,8 @@ func (s *Store) MarkIndexed(path string, nodes, edges int) error {
 
 func (s *Store) ListProjects() (projects []*Project, err error) {
 	rows, err := s.db.Query(
-		`SELECT id, path, name, created_at, last_open, indexed_at, nodes, edges FROM projects WHERE removed = 0 ORDER BY last_open DESC`,
+		`SELECT id, path, name, created_at, last_open, indexed_at,
+			COALESCE(nodes, 0), COALESCE(edges, 0) FROM projects WHERE removed = 0 ORDER BY last_open DESC`,
 	)
 	if err != nil {
 		return nil, err

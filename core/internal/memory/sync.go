@@ -126,11 +126,11 @@ func sha256hex(s string) string {
 
 // SyncStats reports what the incremental pass did.
 type SyncStats struct {
-	Scanned   int `json:"scanned"`
-	Updated   int `json:"updated"`
-	Added     int `json:"added"`
-	Removed   int `json:"removed"`
-	ManualEdit int `json:"manual_edit"` // user-side changes absorbed into the index
+	Scanned    int   `json:"scanned"`
+	Updated    int   `json:"updated"`
+	Added      int   `json:"added"`
+	Removed    int   `json:"removed"`
+	ManualEdit int   `json:"manual_edit"` // user-side changes absorbed into the index
 	DurationMs int64 `json:"duration_ms"`
 }
 

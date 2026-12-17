@@ -2,6 +2,19 @@
 
 This guide explains how to run and write tests for DWYT.
 
+## Native Memory Engine (Phase A)
+
+```bash
+go test ./internal/memory            # engine: capture, sanitizer, dedup, FTS, lifecycle, lint
+go test ./internal/memory -run TestRetrievalQuality -v   # recall@k / MRR quality gates
+go test -bench 'Retrieve|HashEmbed' ./internal/memory    # latency benchmarks
+dwyt memory ingest < event.json      # offline hook ingestion (agent hooks call this)
+dwyt memory spool                    # inspect pending spool events
+```
+
+The dashboard UI suite (`core/web/test/dashboard.mjs`) also exercises the
+memory counters against a live daemon (see UI section below).
+
 ## Test memory in Obsidian
 
 Before changing or running relevant validations, consult the project's

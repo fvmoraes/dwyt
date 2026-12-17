@@ -568,6 +568,7 @@ export interface MemoryEngineStats {
   consolidations: number
   duplicates_found: number
   retrieve_p50_ms: number
+  last_briefing_tokens: number
   spool_pending: number
   messages_open: number
   storage_bytes: number
@@ -576,7 +577,6 @@ export interface MemoryEngineStats {
   dreaming: string
   graph_edges: number
 }
-
 export interface MemoryStatsPayload {
   available: boolean
   reason?: string
