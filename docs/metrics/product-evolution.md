@@ -35,7 +35,10 @@ reiniciado; nenhuma versão oficial foi alterada.
 ## Redesign da interface (UI-R)
 
 Sete referências aplicadas como Minimalist Technical Dashboard, mantendo a
-paleta Catppuccin, PT/EN e todas as funcionalidades:
+paleta Catppuccin, PT/EN e todas as funcionalidades. **Refinamento final de
+escala**: base 12px, métricas 16px (mono), paddings 10–12px, raio 6px —
+densidade estilo terminal moderno, com o mesmo padrão validado nas cinco
+resoluções obrigatórias (`shots-slim/`).
 
 - **Tipografia local**: Inter (variável) e JetBrains Mono servidos pela mesma
   origem (`/fonts/*`, licença OFL incluída); `font-display: swap`, sem CDN.
