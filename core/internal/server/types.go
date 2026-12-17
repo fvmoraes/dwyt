@@ -86,8 +86,9 @@ type DashboardServer struct {
 	memoryOnce sync.Once
 	// memoryMaintMu serializes the periodic maintenance pass and the decay
 	// throttle keeps the hourly cadence honest across concurrent polls.
-	memoryMaintMu   sync.Mutex
-	memoryLastDecay int64
+	memoryMaintMu     sync.Mutex
+	memoryMaintCancel context.CancelFunc
+	memoryLastDecay   int64
 	// SvcCtl is the service reconciler: the single watchdog that adopts
 	// healthy instances, publishes lifecycle states and recovers dead
 	// auto-start services with bounded backoff.

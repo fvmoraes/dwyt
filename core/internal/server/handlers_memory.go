@@ -214,7 +214,7 @@ func (ds *DashboardServer) apiMemoryDream(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"config": cfg})
 	case "run":
 		var body struct {
-			Kind string `json:"kind"`
+			Kind  string `json:"kind"`
 			Topic string `json:"topic"`
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
@@ -348,13 +348,18 @@ func (ds *DashboardServer) runMemoryMaintenance() {
 	}
 	ds.memoryMaintMu.Lock()
 	defer ds.memoryMaintMu.Unlock()
+	// A new cycle cancels the previous goroutine: maintenance never piles up
+	// and never outlives the poll that started it.
+	if ds.memoryMaintCancel != nil {
+		ds.memoryMaintCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ds.memoryMaintCancel = cancel
 	project := ds.defaultStatusProject()
 	pid := ds.projectHashForPath(project)
 	if pid == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	if _, err := engine.Sync(ctx, pid); err != nil {
 		log.Warn("memory sync failed", log.Fields{"error": err.Error()})
 	}
