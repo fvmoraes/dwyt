@@ -1,10 +1,4 @@
-import type { ToolDetail } from './types'
-
-export function scopedMetric(detail: ToolDetail | undefined, key: 'tokens_saved' | 'total_commands' | 'requests') {
-  const source = detail?.provenance?.[key]
-  if (!detail || detail.scope === 'global' || !source || source === 'unsupported') return '-'
-  return (source === 'estimated' ? '~' : '') + fmtKnown(detail[key])
-}
+import type { ToolState } from './types'
 
 export function logColor(msg: string) {
   if (/not installed|não instalado|offline/.test(msg)) return 'var(--peach)'
@@ -20,6 +14,32 @@ export function fmtKnown(n: number | null | undefined): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
   if (n >= 1_000) return (n / 1_000).toFixed(0) + 'K'
   return String(n)
+}
+
+const KNOWN_SOURCE = new Set(['observed', 'estimated'])
+
+// metricText is the single honesty gate for counter rendering. A metric the
+// backend could not source renders "-", an estimate gets the "~" prefix, and
+// an observed zero renders as a real "0".
+export function metricText(
+  value: number | null | undefined,
+  source: string | undefined,
+  format: (n: number) => string = fmtKnown,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '-'
+  if (!source || !KNOWN_SOURCE.has(source)) return '-'
+  return (source === 'estimated' ? '~' : '') + format(value)
+}
+
+export function isKnownSource(source: string | undefined): boolean {
+  return !!source && KNOWN_SOURCE.has(source)
+}
+
+// pctText renders a ratio only when both sides are real; a missing denominator
+// can never become 0%.
+export function pctText(saved: number | null | undefined, without: number | null | undefined): string {
+  if (saved === null || saved === undefined || !without || without <= 0 || saved < 0) return '-'
+  return `${Math.round((saved / without) * 100)}%`
 }
 
 // mcpActivityLabel maps the honest, server-reported mcp_activity value to a
@@ -86,4 +106,12 @@ export function hasStatusTime(value: string | undefined): value is string {
 export function formatStatusTime(value: string | undefined): string {
   if (!hasStatusTime(value)) return '—'
   return new Date(value).toLocaleString()
+}
+
+// getDotClass maps the ToolState vocabulary onto the status-dot color classes.
+export function getDotClass(state: ToolState): string {
+  if (state === 'not_installed' || state === 'failed') return 'error'
+  if (state === 'inactive' || state === 'starting' || state === 'degraded') return 'warn'
+  if (state === 'unknown') return 'offline'
+  return 'online'
 }

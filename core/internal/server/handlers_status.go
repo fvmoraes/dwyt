@@ -289,6 +289,10 @@ func (ds *DashboardServer) toolDetails(projectPath, window string) map[string]*T
 			d.Scope = "project"
 			d.Provenance["tokens_saved"] = telemetry.ProvenanceEstimated
 		}
+		if d.Requests > 0 {
+			// Observed MCP traffic counts carry their own source.
+			d.Provenance["requests"] = telemetry.ProvenanceObserved
+		}
 	}
 
 	// Persist the cumulative metrics as timestamped deltas so the dashboard can
@@ -654,6 +658,10 @@ func (ds *DashboardServer) detailHeadroom() *ToolDetail {
 			d.TokensSaved = headroomTokensSaved(stats)
 			d.Requests = headroomRequests(stats)
 			d.CompressionPct = headroomCompressionPct(stats)
+			// A daemon-wide proxy counter has no project attribution: the raw
+			// values stay in the global detail, but the project projection
+			// exposes them only through scope "global" (never as project data).
+			d.Provenance = telemetry.MetricProvenance{"tokens_saved": telemetry.ProvenanceUnsupported}
 		}
 	}
 
@@ -745,8 +753,12 @@ func (ds *DashboardServer) detailObsidian(projectPath string) *ToolDetail {
 	// Savings accrue only from real Obsidian MCP calls (search / summarize /
 	// save-context). A vault that exists but is never queried stays at zero.
 	if ds.Store != nil && projectPath != "" {
-		if calls, saved, without, err := ds.Store.GetMCPUsage(db.HashPath(projectPath), "obsidian"); err == nil && calls > 0 && saved > 0 {
-			applyTokenEstimate(d, saved, without-saved, "usage_ledger:obsidian_mcp_calls", "estimated from vault retrievals actually performed via the MCP")
+		if calls, saved, without, err := ds.Store.GetMCPUsage(db.HashPath(projectPath), "obsidian"); err == nil && calls > 0 {
+			if saved > 0 {
+				applyTokenEstimate(d, saved, without-saved, "usage_ledger:obsidian_mcp_calls", "estimated from vault retrievals actually performed via the MCP")
+			}
+			// Retrieval counts are observed traffic, not estimates.
+			d.Requests = calls
 		}
 	}
 	if lu, ok := stats["last_updated"].(string); ok {

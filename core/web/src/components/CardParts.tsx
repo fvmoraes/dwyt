@@ -1,75 +1,154 @@
-import { componentStateLabel, formatStatusTime, hasStatusTime, mcpActivityLabel } from '../utils'
+import type { ReactNode } from 'react'
+import { componentStateLabel, formatStatusTime, getDotClass, hasStatusTime, mcpActivityLabel } from '../utils'
 import type { BadgeText, ComponentStatus, ToolState } from '../types'
 
-export function CardHeader({ label, color, state, badgeText }: {
-  label: string; color: string; state: ToolState; badgeText: BadgeText
+/* ── Design-system primitives shared by every card ────────────────────────── */
+
+export function CardHeader({ icon, label, color, state, badgeText, sub }: {
+  icon: string
+  label: string
+  color: string
+  state: ToolState
+  badgeText: BadgeText
+  sub?: string
 }) {
   return (
-    <div className="card-heading">
-      <strong style={{ color }}>{label}</strong>
-      <small><i aria-hidden="true" className={`status-dot ${getDotClass(state)}`} />{badgeText.text}</small>
-      <span className="card-chevron" aria-hidden="true" />
+    <>
+      <div className="card-head">
+        <span className="card-icon" aria-hidden="true">{icon}</span>
+        <span className="card-title" style={{ color }}>{label}</span>
+        <span />
+        <span className="card-status">
+          <i aria-hidden="true" className={`dot ${getDotClass(state)}`} />
+          {badgeText.text}
+        </span>
+        <span className="chevron" aria-hidden="true">▶</span>
+      </div>
+      {sub && <div className="card-sub">{sub}</div>}
+    </>
+  )
+}
+
+// Peek is the collapsed-card headline: one real metric + the operational side
+// note. It lives inside <summary> and disappears once the card is open.
+export function CardPeek({ value, label, side }: { value: string; label: string; side?: string }) {
+  return (
+    <div className="card-peek">
+      <div>
+        <div className="peek-value num">{value}</div>
+        <div className="peek-label">{label}</div>
+      </div>
+      {side && <span className="peek-side">{side}</span>}
     </div>
   )
 }
 
-export function Row({ label, value, valueColor = 'var(--text)', title }: { label: string; value: string; valueColor?: string; title?: string }) {
+// Metric renders one labeled figure. `sub` carries real context only — callers
+// pass undefined rather than an invented caption, and the design system shows
+// nothing instead of fabricating text.
+export function Metric({ label, value, color, sub, size, underline }: {
+  label: string
+  value: string
+  color?: string
+  sub?: string
+  size?: 'sm'
+  underline?: boolean
+}) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '1px 0' }}>
-      <span style={{ color: 'var(--muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
-      <span title={title} style={{ fontFamily: 'monospace', fontSize: 11, color: valueColor, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value || '—'}</span>
+    <div className="metric">
+      <div className="metric-label">{label}</div>
+      <div className={`metric-value${size === 'sm' ? ' size-sm' : ''}`} style={color ? { color } : undefined}>{value}</div>
+      {sub && <div className="metric-sub" title={sub}>{sub}</div>}
+      {underline && <div className="metric-underline" style={color ? { background: color } : undefined} />}
+    </div>
+  )
+}
+
+export function Row({ label, value, valueColor, title, mono = true }: {
+  label: string
+  value: string
+  valueColor?: string
+  title?: string
+  mono?: boolean
+}) {
+  return (
+    <div className="row">
+      <span className="row-label">{label}</span>
+      <span
+        title={title}
+        className={`row-value${mono ? ' mono' : ''}`}
+        style={valueColor ? { color: valueColor } : undefined}
+      >{value}</span>
     </div>
   )
 }
 
 export function Hr() {
-  return <div style={{ borderTop: '1px solid var(--border)', margin: '3px 0' }} />
+  return <div className="hr" />
+}
+
+export function BlockTitle({ children }: { children: ReactNode }) {
+  return <div className="block-title">{children}</div>
+}
+
+// Strip renders an honest inline state: a warning, an error, or an explicit
+// "nothing here" note. Never decorative — callers pass real reasons.
+export function Strip({ kind, children }: { kind: 'warn' | 'error' | 'info'; children: ReactNode }) {
+  return <div className={`strip ${kind}`} role={kind === 'error' ? 'alert' : undefined}><span className="strip-text">{children}</span></div>
 }
 
 export function RepoRow({ projectName, projectPath, label }: {
-  projectName: string; projectPath?: string; label: string
+  projectName: string
+  projectPath?: string
+  label: string
 }) {
-  const name = projectName || projectPath?.split('/').pop() || '—'
+  const name = projectName || projectPath?.split(/[\\/]/).pop() || '—'
+  return <Row label={label} value={name} title={projectPath} />
+}
+
+// HealthTiles presents the server-derived v2 component contract as diagnostic
+// tiles. It never infers state in the browser: absent facts are omitted.
+export function HealthTiles({ component, t }: { component?: ComponentStatus; t: Record<string, string> }) {
+  if (!component) {
+    return <Row label={t.runtimeState} value={t.unknownState} />
+  }
+  const tiles: Array<{ label: string; value: string; mono?: boolean; color?: string }> = [
+    { label: t.installState, value: componentStateLabel(component.install_state, t) },
+    { label: t.configState, value: componentStateLabel(component.config_state, t) },
+    { label: t.runtimeState, value: componentStateLabel(component.runtime_state, t) },
+    { label: t.capabilityState, value: componentStateLabel(component.capability_state, t) },
+    { label: t.mcpActivity, value: mcpActivityLabel(component.mcp_activity, t) },
+  ]
+  if (component.pid) tiles.push({ label: t.processId, value: String(component.pid), mono: true })
+  if (component.port) tiles.push({ label: t.effectivePort, value: String(component.port), mono: true })
+  if (component.version) tiles.push({ label: t.version, value: component.version, mono: true })
+  if (hasStatusTime(component.last_activity_at)) tiles.push({ label: t.lastActivity, value: formatStatusTime(component.last_activity_at), mono: true })
+  if (hasStatusTime(component.last_health_at)) tiles.push({ label: t.lastHealth, value: formatStatusTime(component.last_health_at), mono: true })
+  if (hasStatusTime(component.last_healthy_at)) tiles.push({ label: t.lastHealthy, value: formatStatusTime(component.last_healthy_at), mono: true })
+  if (hasStatusTime(component.last_transition_at)) tiles.push({ label: t.lastTransition, value: formatStatusTime(component.last_transition_at), mono: true })
+  if (component.attempt) tiles.push({ label: t.attempts, value: String(component.attempt), mono: true })
+  return <div className="tiles">{tiles.map(tile => <Tile key={tile.label} {...tile} />)}</div>
+}
+
+export function Tile({ label, value, mono, color }: { label: string; value: string; mono?: boolean; color?: string }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1px 0' }}>
-      <span style={{ color: 'var(--muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
-      <span title={projectPath} style={{ fontSize: 10, color: 'var(--accent)', fontFamily: 'monospace', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {'📁'} {name}
-      </span>
+    <div className="tile">
+      <span className="tile-label">{label}</span>
+      <span className={`tile-value${mono ? ' mono' : ''}`} style={color ? { color } : undefined} title={value}>{value}</span>
     </div>
   )
 }
 
-// ComponentStatusRows is a pure presenter for the v2 server contract. It
-// never infers state from booleans, raw registry results, or a missing daemon.
-export function ComponentStatusRows({ component, t }: { component?: ComponentStatus; t: Record<string, string> }) {
-  if (!component) {
-    return <Row label={t.runtimeState} value={t.unknownState} />
-  }
+// TechDetails nests the raw operational facts (timestamps, PIDs, log paths)
+// one level deeper, matching the progressive-disclosure reference.
+export function TechDetails({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <>
-      <Row label={t.installState} value={componentStateLabel(component.install_state, t)} />
-      <Row label={t.configState} value={componentStateLabel(component.config_state, t)} />
-      <Row label={t.runtimeState} value={componentStateLabel(component.runtime_state, t)} />
-      <Row label={t.capabilityState} value={componentStateLabel(component.capability_state, t)} />
-      <Row label={t.mcpActivity} value={mcpActivityLabel(component.mcp_activity, t)} />
-      {component.pid ? <Row label={t.processId} value={String(component.pid)} /> : null}
-      {component.port ? <Row label={t.effectivePort} value={String(component.port)} /> : null}
-      {component.version ? <Row label={t.version} value={component.version} /> : null}
-      {hasStatusTime(component.last_activity_at) ? <Row label={t.lastActivity} value={formatStatusTime(component.last_activity_at)} /> : null}
-      {hasStatusTime(component.last_health_at) ? <Row label={t.lastHealth} value={formatStatusTime(component.last_health_at)} /> : null}
-      {hasStatusTime(component.last_healthy_at) ? <Row label={t.lastHealthy} value={formatStatusTime(component.last_healthy_at)} /> : null}
-      {hasStatusTime(component.last_transition_at) ? <Row label={t.lastTransition} value={formatStatusTime(component.last_transition_at)} /> : null}
-      {component.attempt ? <Row label={t.attempts} value={String(component.attempt)} /> : null}
-      {component.last_error ? <Row label={t.lastError} value={component.last_error} valueColor="var(--red)" title={component.last_error} /> : null}
-      {component.log_path ? <Row label={t.logPath} value={component.log_path} title={component.log_path} /> : null}
-    </>
+    <details className="tech-details">
+      <summary className="tech-summary">
+        {title}
+        <span className="chevron" aria-hidden="true">▶</span>
+      </summary>
+      <div style={{ paddingTop: 8 }}>{children}</div>
+    </details>
   )
-}
-
-function getDotClass(state: ToolState) {
-  if (state === 'not_installed' || state === 'failed') return 'error'
-  if (state === 'inactive' || state === 'starting' || state === 'degraded') return 'warn'
-  if (state === 'unknown') return 'offline'
-  return 'online'
 }

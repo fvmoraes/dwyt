@@ -533,6 +533,29 @@ export async function getNetSavings(window = '6h', projectPath?: string): Promis
   return parseJSON(r) as Promise<NetSavingsReport>
 }
 
+// ── Activity timeseries ──────────────────────────────────────────────────────
+// Real ledger buckets behind the overview chart. A zero bucket means "nothing
+// recorded in that span" — the UI renders absence as absence, never as data.
+export interface TimeseriesPoint {
+  t: number
+  input: number
+  saved: number
+  requests: number
+  note?: string
+}
+
+export interface Timeseries {
+  window: string
+  bucket_secs: number
+  buckets: number
+  points: TimeseriesPoint[]
+}
+
+export async function getTimeseries(window = '6h', projectPath?: string): Promise<Timeseries> {
+  const r = await fetch(`${API}/telemetry/timeseries${telemetryQuery(window, projectPath)}`)
+  return parseJSON(r) as Promise<Timeseries>
+}
+
 // ── Session summary ──────────────────────────────────────────────────────────
 // The per-sitting view: what this project's current activity session saved and
 // how the observed LLM conversation flowed (tokens/s, models). Sessions are

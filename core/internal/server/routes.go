@@ -102,6 +102,7 @@ func registerRoutes(r *gin.Engine, ds *DashboardServer) {
 		api.GET("/config/v5", ds.apiV5Config)
 		// Telemetry: the request/task ledger behind cost-per-completed-task.
 		api.GET("/telemetry/summary", ds.apiTelemetrySummary)
+	api.GET("/telemetry/timeseries", ds.apiTelemetryTimeseries)
 		api.GET("/telemetry/requests", ds.apiTelemetryRequests)
 		api.POST("/telemetry/task/complete", ds.apiTelemetryTaskComplete)
 		// Session: the per-sitting view of savings and observed LLM throughput.

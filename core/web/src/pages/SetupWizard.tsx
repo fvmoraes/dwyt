@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import FileBrowser from '../components/FileBrowser'
-import Toggle from '../components/Toggle'
 import Logo from '../components/Logo'
 import LangToggle from '../components/LangToggle'
+import { CardHeader, CardPeek, Metric, Strip } from '../components/CardParts'
 import { useLang } from '../LangContext'
 import * as api from '../api'
 
@@ -13,6 +13,8 @@ const defaultSources = (): Record<string, ToolSource> => ({
   headroom: { mode: 'dwyt' }, rtk: { mode: 'dwyt' },
 })
 
+const TOOL_ICONS: Record<string, string> = { cbmcp: '⌗', obsidian: '✦', headroom: '∿', rtk: '❯' }
+
 export default function SetupWizard() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -20,9 +22,9 @@ export default function SetupWizard() {
 
   const TOOLS = [
     { id: 'cbmcp',    label: t.toolCodebase, desc: t.cbmcpDesc    },
-    { id: 'obsidian',    label: t.toolObsidian, desc: t.obsidianDesc  },
-    { id: 'headroom', label: t.toolHeadroom, desc: t.headroomDesc  },
-    { id: 'rtk',      label: t.toolRTK,      desc: t.rtkDesc       },
+    { id: 'obsidian', label: t.toolObsidian, desc: t.obsidianDesc },
+    { id: 'headroom', label: t.toolHeadroom, desc: t.headroomDesc },
+    { id: 'rtk',      label: t.toolRTK,      desc: t.rtkDesc      },
   ]
   const IAS = [
     { id: 'claude',   label: 'Claude Code',    desc: t.claudeDesc   },
@@ -30,9 +32,9 @@ export default function SetupWizard() {
     { id: 'copilot',  label: 'GitHub Copilot', desc: t.copilotDesc  },
     { id: 'kiro',     label: 'Kiro',           desc: t.kiroDesc     },
     { id: 'cursor',   label: 'Cursor',         desc: t.cursorDesc   },
-    { id: 'opencode', label: 'OpenCode',        desc: t.opencodeDesc },
-    { id: 'windsurf', label: 'Windsurf',        desc: t.windsurfDesc },
-    { id: 'continue', label: 'Continue',        desc: t.continueDesc },
+    { id: 'opencode', label: 'OpenCode',       desc: t.opencodeDesc },
+    { id: 'windsurf', label: 'Windsurf',       desc: t.windsurfDesc },
+    { id: 'continue', label: 'Continue',       desc: t.continueDesc },
   ]
 
   const [tools,       setTools]       = useState<string[]>(['cbmcp', 'rtk', 'headroom', 'obsidian'])
@@ -46,6 +48,7 @@ export default function SetupWizard() {
   const [toolSources, setToolSources] = useState<Record<string, ToolSource>>(defaultSources)
   const [saveError, setSaveError] = useState('')
   const [providers, setProviders] = useState<string[]>([])
+  const [browseOpen, setBrowseOpen] = useState(false)
 
   useEffect(() => {
     const urlProject = searchParams.get('project')
@@ -99,10 +102,10 @@ export default function SetupWizard() {
 
   function installIcon(s: string) {
     if (!s || s === 'pending')  return '⏳'
-    if (s === 'installing')     return '🔄'
-    if (s === 'ok' || s.startsWith('external:')) return '✅'
+    if (s === 'installing')     return '↻'
+    if (s === 'ok' || s.startsWith('external:')) return '✓'
     if (s.startsWith('skipped')) return '—'
-    if (s.startsWith('error'))  return '❌'
+    if (s.startsWith('error'))  return '✕'
     return '⏳'
   }
 
@@ -110,7 +113,6 @@ export default function SetupWizard() {
     return s === 'ok' || s.startsWith('external:') || s.startsWith('error') || s.startsWith('skipped')
   }
 
-  // ── Progress calculation ───────────────────────────────────────────────────
   function calcProgress(progress: Record<string, string>): number {
     const entries = Object.values(progress)
     if (entries.length === 0) return 0
@@ -119,7 +121,6 @@ export default function SetupWizard() {
   }
 
   // ── Installing screen ──────────────────────────────────────────────────────
-  // Map internal tool IDs to user-friendly display names
   const TOOL_LABELS: Record<string, string> = {
     'cbmcp':    t.toolCodebase,
     'obsidian': t.toolObsidian,
@@ -138,70 +139,38 @@ export default function SetupWizard() {
     const done  = Object.values(installProgress).filter(isDoneStatus).length
 
     return (
-      <div style={{ minHeight: '100vh', padding: '24px 20px', maxWidth: 560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <Logo size={22} showText />
-        <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--cyan)' }}>{t.installing}</div>
-        <div style={{ fontSize: 13, color: 'var(--muted)' }}>{t.toolsInstalling}</div>
-
-        {/* ── Progress bar ── */}
+      <div className="app" style={{ maxWidth: 640, justifyContent: 'center', paddingBottom: 24 }}>
+        <Logo size={24} showText />
+        <div className="section-title">
+          <span>{t.installing}</span>
+          {total > 0 && <span className="section-meta num">{done} / {total} · {pct}%</span>}
+        </div>
         {total > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              {/* thin label */}
-              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                {done} / {total}
-              </span>
-              {/* percentage */}
-              <span style={{
-                fontSize: 12,
-                fontWeight: 600,
-                fontFamily: 'monospace',
-                color: pct === 100 ? 'var(--green)' : 'var(--cyan)',
-              }}>
-                {pct}%
-              </span>
-            </div>
-            {/* bar track */}
-            <div style={{
-              height: 3,
-              borderRadius: 2,
-              background: 'var(--border)',
-              overflow: 'hidden',
-            }}>
-              <div style={{
-                height: '100%',
-                borderRadius: 2,
-                width: `${pct}%`,
-                background: pct === 100 ? 'var(--green)' : 'var(--cyan)',
-                transition: 'width 0.4s ease, background 0.3s',
-                boxShadow: pct > 0 ? `0 0 6px ${pct === 100 ? 'var(--green)' : 'var(--cyan)'}` : 'none',
-              }} />
-            </div>
+          <div className="track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={t.installing}>
+            <div className="track-fill" style={{ width: `${pct}%`, background: pct === 100 ? 'var(--green)' : 'var(--blue)' }} />
           </div>
         )}
-
-        {/* ── Tool list ── */}
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {Object.keys(installProgress).length === 0 ? (
-            <div style={{ fontSize: 13, color: 'var(--muted)' }}>{t.starting}</div>
+            <Strip kind="info">{t.starting}</Strip>
           ) : Object.entries(installProgress).map(([tool, s]) => {
             const isActive = s === 'installing'
             const isOk     = s === 'ok'
-            const isSkipped = s.startsWith('skipped')
             const isErr    = s.startsWith('error')
             return (
-              <div key={tool} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 14, width: 16, textAlign: 'center' }}>{installIcon(s)}</span>
+              <div key={tool} className="row">
+                <span className="card-icon" aria-hidden="true">{installIcon(s)}</span>
                 <span style={{
                   flex: 1,
-                  fontSize: 13,
-                  color: isActive ? 'var(--cyan)' : isOk ? 'var(--text)' : isErr ? 'var(--red)' : 'var(--muted)',
-                  fontWeight: isActive ? 600 : 400,
+                  fontSize: 12.5,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  color: isActive ? 'var(--blue)' : isOk ? 'var(--text)' : isErr ? 'var(--red)' : 'var(--text-3)',
+                  fontWeight: isActive ? 600 : 450,
                 }}>{toolLabel(tool)}</span>
-                <span style={{
-                  fontSize: 12,
-                  color: isOk ? 'var(--green)' : isErr ? 'var(--red)' : isActive ? 'var(--cyan)' : isSkipped ? 'var(--muted)' : 'var(--muted)',
-                }}>{s}</span>
+                <span className="row-value mono" style={{ color: isOk ? 'var(--green)' : isErr ? 'var(--red)' : isActive ? 'var(--blue)' : 'var(--text-3)' }}>{s}</span>
               </div>
             )
           })}
@@ -212,113 +181,171 @@ export default function SetupWizard() {
 
   // ── Loading ────────────────────────────────────────────────────────────────
   if (!ready) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <span style={{ fontSize: 13, color: 'var(--muted)' }}>{t.loading}</span>
-      </div>
-    )
+    return <div className="boot">{t.loading}</div>
   }
 
-  // ── Sections ───────────────────────────────────────────────────────────────
-  const sections = [
-    {
-      title: t.project,
-      subtitle: projectPath || t.noneSelected,
-      content: (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <input type="text" value={projectPath} onChange={e => setProjectPath(e.target.value)}
-            aria-label={t.project} placeholder={t.projectPlaceholder} />
-          <FileBrowser onSelect={setProjectPath} selected={projectPath} initialPath={projectPath} />
-        </div>
-      ),
-    },
-    {
-      title: t.tools,
-      subtitle: `${tools.length} ${t.of} ${TOOLS.length} ${t.selected}`,
-      content: (
-        <div className="setup-grid">
-          {TOOLS.map(tool => {
-            const source = toolSources[tool.id] || { mode: 'dwyt' as const }
-            return <div key={tool.id} style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingBottom: 5 }}>
-              <Toggle label={tool.label} description={tool.desc}
-                checked={tools.includes(tool.id)} disabled={tool.id === 'obsidian'}
-                onChange={() => toggle(tools, tool.id, setTools)} />
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginLeft: 8 }}>
-                <span style={{ fontSize: 12, color: 'var(--muted)' }}>{t.toolSource}:</span>
-                {(['dwyt', 'external'] as const).map(mode => <button key={mode} type="button"
-                  aria-pressed={source.mode === mode}
-                  onClick={() => setToolSources(prev => ({ ...prev, [tool.id]: { ...prev[tool.id], mode } }))}
-                  style={{ fontSize: 12, padding: '2px 7px', color: source.mode === mode ? 'var(--cyan)' : 'var(--muted)', borderColor: source.mode === mode ? 'var(--cyan)' : undefined }}>
-                  {mode === 'dwyt' ? t.toolSourceManaged : t.toolSourceExternal}
-                </button>)}
-              </div>
-              {source.mode === 'external' && <input value={source.path || ''}
-                onChange={e => setToolSources(prev => ({ ...prev, [tool.id]: { mode: 'external', path: e.target.value } }))}
-                aria-label={`${tool.label}: ${t.toolSourcePath}`} placeholder={t.toolSourcePath} style={{ marginLeft: 8, fontSize: 12 }} />}
-            </div>
-          })}
-        </div>
-      ),
-    },
-    {
-      title: t.clients,
-      subtitle: `${ias.length} ${t.of} ${IAS.length} ${t.selected}`,
-      content: (
-        <div className="setup-grid-clients">
-          {IAS.map(ia => (
-            <Toggle key={ia.id} label={ia.label} description={ia.desc}
-              checked={ias.includes(ia.id)}
-              onChange={() => { toggle(ias, ia.id, setIas); if (clientWarning) setClientWarning(false) }} />
-          ))}
-        </div>
-      ),
-    },
-  ]
+  const managedCount = tools.filter(id => (toolSources[id] || { mode: 'dwyt' }).mode === 'dwyt').length
 
   return (
-    <main className="setup-page">
-
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <h1><Logo size={24} /> Setup</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <button className="primary" style={{ fontSize: 13, padding: '4px 10px' }}
-            onClick={handleSave} disabled={saving || !projectPath}>
-            {saving ? t.installing : t.install}
-          </button>
-          <button style={{ fontSize: 13, padding: '4px 10px' }}
-            onClick={() => navigate('/dashboard?' + searchParams.toString())}>
-            {t.dashboard}
-          </button>
+    <main className="app">
+      <header className="app-head">
+        <Logo size={22} showText />
+        <div className="head-actions">
           <LangToggle />
         </div>
+      </header>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <h1>{t.setupTitle}</h1>
+        <span className="project-sub">{t.setupSubtitle}</span>
       </div>
 
-      {/* Warning: no AI client selected */}
       {clientWarning && (
-        <div role="alert" style={{
-          marginBottom: 10, padding: '8px 10px', borderRadius: 6,
-          fontSize: 13, fontWeight: 600,
-          color: 'var(--danger)',
-          background: 'rgba(243, 139, 168, 0.08)',
-          border: '1px solid var(--danger)',
-        }}>
-          {t.selectAtLeastOneClient}
-        </div>
+        <Strip kind="error">{t.selectAtLeastOneClient}</Strip>
       )}
-      {saveError && <div role="alert" style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 6, fontSize: 13, color: 'var(--danger)', border: '1px solid var(--danger)' }}>{saveError}</div>}
+      {saveError && <Strip kind="error">{saveError}</Strip>}
 
-      {/* Accordion */}
-      <div className="setup-sections">
-        {sections.map((section, idx) => (
-          <details key={idx} className="card">
-            <summary><span className="step-index">0{idx + 1}</span>
-              <strong>{section.title}</strong><span className="card-chevron" />
-              <small title={section.subtitle}>{section.subtitle}</small>
-            </summary>
-            {section.content}
-          </details>
-        ))}
+      <div className="setup-stack">
+        {/* ── Project ── */}
+        <details className="card" open>
+          <summary>
+            <CardHeader icon="🗂" label={t.project} color="var(--text)" state="active" badgeText={{ icon: '', text: projectPath ? t.selectedLabel : t.noneSelected, color: projectPath ? 'var(--green)' : 'var(--text-3)' }} />
+            <CardPeek value={projectPath || '-'} label={t.projectDirectoryLabel} />
+          </summary>
+          <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                aria-label={t.project}
+                value={projectPath}
+                onChange={e => setProjectPath(e.target.value)}
+                placeholder={t.projectPlaceholder}
+                style={{ flex: 1 }}
+              />
+              <button className="icon-btn" aria-expanded={browseOpen} aria-controls="setup-file-browser"
+                onClick={() => setBrowseOpen(v => !v)} title={t.browseDirectory}>🗂</button>
+            </div>
+            <div className="row">
+              <span className="row-label">{t.projectDirectoryLabel}</span>
+              <button className="btn-ghost" style={{ fontSize: 11.5 }} aria-expanded={browseOpen}
+                onClick={() => setBrowseOpen(v => !v)}>
+                {t.browseDirectory} <span className="chevron" aria-hidden="true" style={{ display: 'inline-block', transform: browseOpen ? 'rotate(90deg)' : 'none' }}>▶</span>
+              </button>
+            </div>
+            {browseOpen && (
+              <div id="setup-file-browser">
+                <FileBrowser onSelect={setProjectPath} selected={projectPath} initialPath={projectPath} />
+              </div>
+            )}
+          </div>
+        </details>
+
+        {/* ── Tools ── */}
+        <details className="card">
+          <summary>
+            <CardHeader icon="⚙" label={t.tools} color="var(--text)" state="active" badgeText={{ icon: '', text: `${tools.length} ${t.of} ${TOOLS.length} ${t.selectedSuffix}`, color: 'var(--text-3)' }} />
+            <CardPeek value={`${tools.length}/${TOOLS.length}`} label={t.selectedToolsLabel} />
+          </summary>
+          <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+            <div className="setup-tool-grid">
+              {TOOLS.map(tool => {
+                const source = toolSources[tool.id] || { mode: 'dwyt' as const }
+                const checked = tools.includes(tool.id)
+                const locked = tool.id === 'obsidian'
+                return (
+                  <div key={tool.id} className="setup-tool">
+                    <label style={{ display: 'flex', gap: 10, flex: 1, minWidth: 0, cursor: locked ? 'not-allowed' : 'pointer', alignItems: 'flex-start' }}>
+                      <span className="check" style={{ marginTop: 1 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={locked}
+                          onChange={() => toggle(tools, tool.id, setTools)}
+                          aria-label={tool.label}
+                        />
+                        <span className="check-ring" aria-hidden="true">✓</span>
+                      </span>
+                      <span className="tool-info">
+                        <span className="tool-name"><span className="card-icon" aria-hidden="true">{TOOL_ICONS[tool.id]}</span> {tool.label}</span>
+                        <span className="tool-desc">{tool.desc}</span>
+                        <span className="seg" role="group" aria-label={`${tool.label}: ${t.toolSource}`}>
+                          {(['dwyt', 'external'] as const).map(mode => (
+                            <button
+                              key={mode}
+                              type="button"
+                              aria-pressed={source.mode === mode}
+                              onClick={e => { e.preventDefault(); setToolSources(prev => ({ ...prev, [tool.id]: { ...prev[tool.id], mode } })) }}
+                            >
+                              {mode === 'dwyt' ? t.toolSourceManaged : t.toolSourceExternal}
+                            </button>
+                          ))}
+                        </span>
+                        {source.mode === 'external' && (
+                          <input
+                            type="text"
+                            aria-label={`${tool.label}: ${t.toolSourcePath}`}
+                            value={source.path || ''}
+                            onChange={e => setToolSources(prev => ({ ...prev, [tool.id]: { mode: 'external', path: e.target.value } }))}
+                            placeholder={t.toolSourcePath}
+                          />
+                        )}
+                      </span>
+                    </label>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </details>
+
+        {/* ── AI Clients ── */}
+        <details className="card">
+          <summary>
+            <CardHeader icon="⌥" label={t.clients} color="var(--text)" state="active" badgeText={{ icon: '', text: `${ias.length} ${t.of} ${IAS.length} ${t.selectedSuffix}`, color: 'var(--text-3)' }} />
+            <CardPeek value={`${ias.length}/${IAS.length}`} label={t.selectedClientsLabel} />
+          </summary>
+          <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+            <div className="client-grid">
+              {IAS.map(ia => {
+                const checked = ias.includes(ia.id)
+                return (
+                  <label key={ia.id} className="client-row" style={{ cursor: 'pointer' }}>
+                    <span className="card-icon" aria-hidden="true">▤</span>
+                    <span className="client-name" title={ia.desc}>{ia.label}</span>
+                    <span className="check">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => { toggle(ias, ia.id, setIas); if (clientWarning) setClientWarning(false) }}
+                        aria-label={ia.label}
+                      />
+                      <span className="check-ring" aria-hidden="true">✓</span>
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        </details>
+
+        {/* ── Installation summary ── */}
+        <details className="card" open>
+          <summary>
+            <CardHeader icon="≡" label={t.installationSummary} color="var(--text)" state="active" badgeText={{ icon: '', text: '', color: 'var(--text-3)' }} />
+          </summary>
+          <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+            <Metric label={t.selectedToolsLabel} value={String(tools.filter(id => id !== 'obsidian').length + 1)} size="sm" />
+            <Metric label={t.selectedClientsLabel} value={String(ias.length)} size="sm" />
+            <Metric label={t.managedToolsLabel} value={String(managedCount)} size="sm" />
+          </div>
+          <div className="actions" style={{ padding: '0 var(--pad) var(--pad)' }}>
+            <span className="spacer" />
+            <button onClick={() => navigate('/dashboard?' + searchParams.toString())}>{t.dashboard}</button>
+            <button className="btn-primary" onClick={handleSave} disabled={saving || !projectPath}>
+              {saving ? t.installing : `${t.install} →`}
+            </button>
+          </div>
+        </details>
       </div>
     </main>
   )

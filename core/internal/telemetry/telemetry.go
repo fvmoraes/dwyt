@@ -776,6 +776,47 @@ func floatPtrFromNull(v sql.NullFloat64) *float64 {
 	return &out
 }
 
+// InputSeries buckets reported input tokens for a project into `buckets`
+// fixed-width spans covering [since, end]. Every ledger event is real; a
+// bucket with no activity is a true zero. Requests counts every event in the
+// bucket regardless of provider-reported usage.
+func (s *Store) InputSeries(projectID string, since, end time.Time, buckets int) (input []int64, requests []int, err error) {
+	span := int64(end.Sub(since).Seconds())
+	if span <= 0 || buckets <= 0 {
+		return nil, nil, nil
+	}
+	width := (span + int64(buckets) - 1) / int64(buckets)
+	if width < 1 {
+		width = 1
+	}
+	rows, err := s.db.Query(`
+		SELECT (ts - ?) / ?, COALESCE(SUM(input_tokens), 0), COUNT(*)
+		FROM llm_request_events
+		WHERE project_id = ? AND ts >= ? AND ts < ?
+		GROUP BY 1 ORDER BY 1`,
+		since.Unix(), width, projectID, since.Unix(), end.Unix(),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	input = make([]int64, buckets)
+	requests = make([]int, buckets)
+	for rows.Next() {
+		var bucket int64
+		var tokens int64
+		var count int
+		if err := rows.Scan(&bucket, &tokens, &count); err != nil {
+			return nil, nil, err
+		}
+		if bucket >= 0 && bucket < int64(buckets) {
+			input[bucket] = tokens
+			requests[bucket] = count
+		}
+	}
+	return input, requests, rows.Err()
+}
+
 // ActivityTS returns the (distinct, ascending) timestamps of request events for
 // a project, so session detection can union them with the other activity
 // ledgers.
