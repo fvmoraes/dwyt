@@ -133,7 +133,7 @@ func (ds *DashboardServer) apiTelemetrySummary(c *gin.Context) {
 	if ds.Housekeeper != nil {
 		payload["housekeeper"] = ds.Housekeeper.HousekeeperStatus()
 	}
-	if pb := ds.projectObsidian(); pb != nil {
+	if pb := ds.projectObsidian(); pb != nil && projectID == db.HashPath(pb.ProjectPath) {
 		payload["brain"] = pb.Health()
 	}
 	c.JSON(http.StatusOK, payload)

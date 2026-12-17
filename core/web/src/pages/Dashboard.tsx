@@ -31,7 +31,7 @@ function fmtUptime(secs: number): string {
 }
 
 function fmtN(n: number | undefined) {
-  if (!n) return '--'
+  if (n === undefined) return '-'
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
   if (n >= 1_000) return (n / 1_000).toFixed(0) + 'K'
   return String(n)
@@ -62,22 +62,14 @@ function badge(s: ToolState, t: Record<string, string>): BadgeText {
 // not the selected project's number, so it never feeds these totals — scoped
 // metrics either exist (possibly 0) or render "—".
 function calculateLegacyGrossTokenSavings(details: Details) {
-  const values = Object.values(details).filter(d => d && d.scope !== 'global')
+  const values = Object.values(details).filter(d => d && d.scope === 'project' && ['observed','estimated'].includes(d.provenance?.tokens_saved ?? ''))
   const tokensSaved = values.reduce((a, d) => a + (d?.tokens_saved || 0), 0)
-  let withoutDwyt = 0
-  for (const d of values) {
-    if (!d?.tokens_saved) continue
-    if (d.without_dwyt_tokens && d.without_dwyt_tokens > 0) withoutDwyt += d.without_dwyt_tokens
-    else if (d.pct_saved && d.pct_saved > 0) withoutDwyt += d.tokens_saved / (d.pct_saved / 100)
-    else if (d.compression_pct && d.compression_pct > 0) withoutDwyt += d.tokens_saved / (d.compression_pct / 100)
-    else if (d.tokens_used) withoutDwyt += d.tokens_saved + d.tokens_used
-    else withoutDwyt += d.tokens_saved * 2
-  }
-  withoutDwyt = Math.round(Math.max(withoutDwyt, tokensSaved))
+  const known = values.length > 0 && values.every(d => d.without_dwyt_tokens != null && d.without_dwyt_tokens >= d.tokens_saved)
+  const withoutDwyt = known ? values.reduce((sum,d) => sum + (d.without_dwyt_tokens ?? 0),0) : undefined
   return {
-    tokensSaved,
+    tokensSaved, available: values.length > 0, estimated: values.some(d => d.provenance?.tokens_saved === 'estimated'),
     withoutDwyt,
-    withDwyt: Math.max(withoutDwyt - tokensSaved, 0),
+    withDwyt: withoutDwyt === undefined ? undefined : withoutDwyt - tokensSaved,
   }
 }
 
@@ -124,9 +116,12 @@ export default function Dashboard() {
   // Keep the latest selection outside async closures. A request started for A
   // must never apply after the dashboard has moved to B.
   const selectedProjectRef = useRef(indexPath)
+  const generation = useRef(0)
   const selectProject = useCallback((path: string) => {
     if (selectedProjectRef.current === path) return
     selectedProjectRef.current = path
+    generation.current++
+    setObsidianStats(null)
     setComponents({})
     setDetails({})
     setNetSavings(null)
@@ -140,10 +135,14 @@ export default function Dashboard() {
   }, [searchParams, setSearchParams])
 
   const setSavingsWindow = useCallback((w: string) => {
+    if (w === savingsWindow) return
+    generation.current++
+    setDetails({})
+    setNetSavings(null)
     const p = new URLSearchParams(searchParams)
     if (w === '6h') { p.delete('window') } else { p.set('window', w) }
     setSearchParams(p)
-  }, [searchParams, setSearchParams])
+  }, [savingsWindow, searchParams, setSearchParams])
 
   const toggleLogs = useCallback(() => {
     const next = !showLogs; setShowLogs(next)
@@ -154,7 +153,8 @@ export default function Dashboard() {
 
   const pollAll = useCallback(async () => {
     const requestedProject = indexPath
-    const isCurrentProject = () => selectedProjectRef.current === requestedProject
+    const request = ++generation.current
+    const isCurrentProject = () => selectedProjectRef.current === requestedProject && generation.current === request
     try {
       const payload = await api.getStatus(requestedProject || undefined)
       if (!isCurrentProject()) return
@@ -174,24 +174,36 @@ export default function Dashboard() {
       const report = await api.getNetSavings(savingsWindow, requestedProject || undefined)
       if (isCurrentProject()) setNetSavings(report)
     } catch { /* diagnostics are additive; retain the previous report on failure */ }
-    try { setLogs((await fetch('http://localhost:2737/api/logs').then(r => r.json())).logs || {}) } catch { /* */ }
+    if (!isCurrentProject()) return
+    if (showLogs) {
+      try {
+        const result = await fetch('/api/logs').then(r => r.json())
+        if (isCurrentProject()) setLogs(result.logs || {})
+      } catch { /* keep the last log read */ }
+    }
     try {
       const ms = await api.getBrainStatus()
-      if (ms.active && ms.stats) setObsidianStats(ms.stats)
+      if (isCurrentProject()) setObsidianStats(requestedProject === projectCtx.active_project && ms.active ? ms.stats ?? null : null)
     } catch { /* */ }
     try {
       const reg = await api.getMCPRegistry()
       if (reg.mcpServers) setMCPRegistry(reg.mcpServers)
     } catch { /* */ }
-    try { setKiroPower(await api.getKiroPowerStatus()) } catch { /* */ }
-  }, [indexPath, savingsWindow])
+    if (showLogs) {
+      try { setKiroPower(await api.getKiroPowerStatus()) } catch { /* */ }
+    }
+  }, [indexPath, savingsWindow, showLogs, projectCtx.active_project])
 
   useEffect(() => {
+    let current = true
     api.getContext().then(c => {
+      if (!current) return
       setProjectCtx(c)
       if (c.projects) setSidebarPjs(c.projects || [])
-      if (!searchParams.get('project') && c.active_project) selectProject(c.active_project)
+      const selected = searchParams.get('project') || c.active_project
+      if (selected) selectProject(selected)
     }).catch(() => {})
+    return () => { current = false }
   }, [searchParams, selectProject])
 
   useEffect(() => {
@@ -360,30 +372,31 @@ export default function Dashboard() {
   // instead of leaking a global aggregate; a computed zero renders as 0.
   const scopedSaved = (name: string) => {
     const det = details[name]
-    if (!det || det.scope === 'global') return null
+    if (!det || det.scope !== 'project' || !['observed','estimated'].includes(det.provenance?.tokens_saved ?? '')) return null
     return det.tokens_saved
   }
   const rtkSaved = scopedSaved('rtk')
   const headroomSaved = scopedSaved('headroom')
   const obsidianSaved = scopedSaved('obsidian')
   const codebaseSaved = scopedSaved('codebase-memory-mcp')
-  const obsidianCount = typeof obsidianStats?.total_files === 'number' ? obsidianStats.total_files as number : 0
+  const obsidianCount = typeof obsidianStats?.total_files === 'number' ? obsidianStats.total_files : null
 
   const withoutDwyt = totals.withoutDwyt
   const withDwyt = totals.withDwyt
-  const savingsPct = withoutDwyt > 0 ? Math.round((totalSaved / withoutDwyt) * 100) : 0
-  const hasData = totalSaved > 0
-  const repoName = projectCtx.project_state?.name || projectCtx.active_project?.split('/').pop() || '\u2014'
-  const isIndexed = !!projectCtx.project_state?.indexed_at
+  const savingsPct = withoutDwyt ? Math.round((totalSaved / withoutDwyt) * 100) : 0
+  const hasData = totals.available
+  const project = projectCtx.projects?.find(p => p.path === indexPath) ?? (projectCtx.active_project === indexPath ? projectCtx.project_state : undefined)
+  const repoName = project?.name || indexPath.split(/[/\\]/).pop() || '-'
+  const isIndexed = !!project?.indexed_at
   const rawRelease = projectCtx.version || projectCtx.state?.version || ''
   const releaseVersion = rawRelease && rawRelease !== 'dev' && !rawRelease.startsWith('v') ? `v${rawRelease}` : rawRelease
 
   return (
-    <div className="dashboard-compact" style={{ minHeight: '100vh', padding: '6px 10px', paddingLeft: sidebarOpen ? 280 : 10, transition: 'padding-left 0.2s ease' }}>
+    <main className="dashboard-compact">
       <Sidebar open={sidebarOpen} onToggle={setSidebarOpen} projects={sidebarPjs} onProjectsLoaded={setSidebarPjs} />
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, marginLeft: 28 }}>
-        <Logo size={18} showText />
+        <h1><Logo size={24} /> Dashboard</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }} className="header-actions">
           <div style={{ display: 'flex', alignItems: 'center', gap: 2, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 5, padding: '1px 5px' }}>
             <span style={{ fontSize: 11, color: 'var(--muted)', marginRight: 1 }}>{t.auto}</span>
@@ -410,20 +423,20 @@ export default function Dashboard() {
 
       {indexPath && (
         <div style={{ marginBottom: 6, borderRadius: 6, border: '1px solid var(--green)', background: 'linear-gradient(135deg, rgba(166,227,161,0.08) 0%, var(--ctp-mantle) 100%)', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 11, color: 'var(--green)', fontWeight: 700 }}>{'\uD83D\uDEE1\uFE0F'}</span>
+          <span className="status-dot offline" aria-hidden="true" />
           <span
             data-testid="active-project-name"
             style={{ fontSize: 12, color: 'var(--green)', fontFamily: 'monospace', fontWeight: 600 }}
           >{repoName}</span>
-          {projectCtx.project_state?.id && (
+          {project?.id && (
             <span
               data-testid="active-project-hash"
-              title={projectCtx.project_state.id}
+              title={project.id}
               style={{ fontSize: 10, color: 'var(--green)', fontFamily: 'monospace', opacity: 0.7 }}
-            >{projectCtx.project_state.id}</span>
+            >{project.id}</span>
           )}
           <span style={{ fontSize: 11, color: 'var(--green)', fontWeight: 600 }}>{t.protecting}</span>
-          {obsidianCount > 0 && (
+          {obsidianCount != null && obsidianCount > 0 && (
             <span style={{ fontSize: 11, color: 'var(--peach)', fontWeight: 600, marginLeft: 4 }}>
               {'\uD83E\uDDE0'} {obsidianCount} {t.memories}
             </span>
@@ -433,7 +446,7 @@ export default function Dashboard() {
               {t.releaseLabel} {releaseVersion}
             </span>
           )}
-          {projectCtx.project_state?.indexed_at && (
+          {isIndexed && (
             <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: releaseVersion ? 0 : 'auto' }}>{t.indexedLabel}</span>
           )}
         </div>
@@ -469,10 +482,10 @@ export default function Dashboard() {
       <VaultMigrationCard t={t} />
 
       {!searchParams.get('project') && projectCtx.projects && projectCtx.projects.length > 0 && (
-        <div style={{ marginBottom: 8, borderRadius: 8, border: '1px solid var(--border)', overflow: 'hidden' }}>
-          <div style={{ padding: '6px 12px', background: 'var(--ctp-mantle)', borderBottom: '1px solid var(--border)' }}>
+        <details className="card">
+          <summary>
             <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t.allRepos}</span>
-          </div>
+          </summary>
           <div style={{ display: 'grid', gap: 1, background: 'var(--border)' }}>
             {projectCtx.projects.map((p) => (
               <button key={p.id || p.path} onClick={() => {
@@ -493,7 +506,7 @@ export default function Dashboard() {
               </button>
             ))}
           </div>
-        </div>
+        </details>
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
@@ -520,7 +533,8 @@ export default function Dashboard() {
         )}
       </div>
 
-      <div style={{ marginBottom: 6, borderRadius: 6, border: '1px solid var(--border)', overflow: 'hidden' }}>
+      <details className="card overview">
+        <summary>{t.gross} <span className="card-chevron" /><strong>{hasData ? `${totals.estimated ? '~' : ''}${fmtKnown(totalSaved)}` : '-'}</strong></summary>
         {hasData ? (
           <div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' }}>
@@ -573,13 +587,13 @@ export default function Dashboard() {
             </div>
           </div>
         )}
-      </div>
+      </details>
 
       <details style={{ marginBottom: 6, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--ctp-mantle)', padding: '5px 10px' }}>
         <summary style={{ cursor: 'pointer', fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          Diagnostics · net savings (est.)
+          {t.diagnostics} · {t.net} <strong>{fmtKnown(netSavings?.net_estimated_tokens)}</strong>
         </summary>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8, marginTop: 6 }}>
+        <div className="diagnostic-values">
           {[
             { label: 'Net', value: fmtKnown(netSavings?.net_estimated_tokens), color: 'var(--yellow)' },
             { label: 'Gross avoided', value: fmtKnown(netSavings?.gross_avoided_tokens), color: 'var(--green)' },
@@ -705,9 +719,9 @@ export default function Dashboard() {
           onConfigure={() => handleConfigureMCP('obsidian')}
           onDismissFeedback={() => setConfigureFeedback(null)}
         />
-        <CardOptimizer t={t} badge={s => badge(s, t)} window={savingsWindow} projectPath={indexPath || undefined} />
-        <CardSession t={t} badge={s => badge(s, t)} projectPath={indexPath || undefined} />
+        <CardOptimizer t={t} badge={s => badge(s, t)} reload={reloadSecs} window={savingsWindow} projectPath={indexPath || undefined} />
+        <CardSession t={t} badge={s => badge(s, t)} reload={reloadSecs} projectPath={indexPath || undefined} />
       </div>
-    </div>
+    </main>
   )
 }

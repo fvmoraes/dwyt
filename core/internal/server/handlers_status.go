@@ -12,6 +12,7 @@ import (
 	"github.com/fvmoraes/dwyt/internal/health"
 	"github.com/fvmoraes/dwyt/internal/log"
 	"github.com/fvmoraes/dwyt/internal/status"
+	"github.com/fvmoraes/dwyt/internal/telemetry"
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,7 +23,7 @@ func (ds *DashboardServer) apiHealth(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{
 		"status":  "ok",
-		"project": ds.DefaultProject,
+		"project": ds.defaultStatusProject(),
 		"tools":   tools,
 		"version": ds.currentReleaseVersion(),
 	})
@@ -169,12 +170,12 @@ func rsNameForTool(tool string) string {
 func (ds *DashboardServer) apiMetrics(c *gin.Context) {
 	projectPath := c.Query("path")
 	if projectPath == "" {
-		projectPath = ds.StartCwd
+		projectPath = ds.defaultStatusProject()
 	}
 	details := ds.toolDetails(projectPath, c.Query("window"))
 	c.JSON(200, gin.H{
-		"rtk":          status.GetRTKMetricsForBinary(ds.rtkPath()),
-		"headroom":     status.GetHeadroomMetrics(),
+		"rtk":          details["rtk"],
+		"headroom":     details["headroom"],
 		"codebase":     details["codebase-memory-mcp"],
 		"obsidian":     details["obsidian"],
 		"tool_details": details,
@@ -183,7 +184,12 @@ func (ds *DashboardServer) apiMetrics(c *gin.Context) {
 }
 
 func (ds *DashboardServer) apiRTKGain(c *gin.Context) {
-	c.JSON(200, status.GetRTKMetricsForBinary(ds.rtkPath()))
+	project, err := ds.statusProjectPath(c.Query("path"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, status.GetRTKMetricsForPathBinary(ds.rtkPath(), project))
 }
 
 func (ds *DashboardServer) apiServicesStatus(c *gin.Context) {
@@ -253,7 +259,7 @@ func (ds *DashboardServer) apiState(c *gin.Context) {
 func (ds *DashboardServer) apiToolDetails(c *gin.Context) {
 	projectPath := c.Query("path")
 	if projectPath == "" {
-		projectPath = ds.StartCwd
+		projectPath = ds.defaultStatusProject()
 	}
 
 	c.JSON(200, ds.toolDetails(projectPath, c.Query("window")))
@@ -266,6 +272,24 @@ func (ds *DashboardServer) toolDetails(projectPath, window string) map[string]*T
 		"headroom":            ds.detailHeadroom(),
 		"obsidian":            ds.detailObsidian(projectPath),
 	}
+	for tool, d := range details {
+		if d.Scope == "global" {
+			// A daemon-wide proxy count has no project attribution.
+			d.TokensSaved, d.Requests, d.CompressionPct = 0, 0, 0
+		}
+		d.Provenance = telemetry.MetricProvenance{"tokens_saved": telemetry.ProvenanceUnsupported}
+		if projectPath == "" || d.Scope == "global" || d.UptimeSecs < 0 {
+			continue
+		}
+		switch {
+		case tool == "rtk" && d.Scope == "project":
+			d.Provenance["tokens_saved"] = telemetry.ProvenanceObserved
+			d.Provenance["total_commands"] = telemetry.ProvenanceObserved
+		case d.EstimationSource != "":
+			d.Scope = "project"
+			d.Provenance["tokens_saved"] = telemetry.ProvenanceEstimated
+		}
+	}
 
 	// Persist the cumulative metrics as timestamped deltas so the dashboard can
 	// answer "how much did I save / run / index in the last hour / 24h / 7d?".
@@ -273,9 +297,9 @@ func (ds *DashboardServer) toolDetails(projectPath, window string) map[string]*T
 	if ds.Store != nil && projectPath != "" {
 		ds.recordSavingsSnapshot(projectPath, details)
 
-		if since, ok := savingsWindowCutoff(window); ok {
-			ds.applySavingsWindow(projectPath, details, since)
-		}
+	}
+	if since, ok := savingsWindowCutoff(window); ok {
+		ds.applySavingsWindow(projectPath, details, since)
 	}
 
 	return details
@@ -323,7 +347,7 @@ func (ds *DashboardServer) recordSavingsSnapshot(projectPath string, details map
 		// a first poll would record the whole counter as one delta. Recording
 		// them here would let global data resurface through windowed and
 		// session sums, so the per-project ledger stays strictly project-scoped.
-		if d.Scope == "global" {
+		if d.Scope == "global" || (tool == "rtk" && d.Provenance != nil && d.Provenance.For("tokens_saved") == telemetry.ProvenanceUnsupported) {
 			continue
 		}
 		if err := ds.Store.RecordMetricDeltas(pid, tool, toolMetrics(d)); err != nil {
@@ -341,20 +365,36 @@ func (ds *DashboardServer) recordSavingsSnapshot(projectPath string, details map
 // from the windowed totals so the whole card stays internally consistent.
 func (ds *DashboardServer) applySavingsWindow(projectPath string, details map[string]*ToolDetail, since int64) {
 	pid := db.HashPath(projectPath)
-	sums, err := ds.Store.SumMetricsByTool(pid, since)
-	if err != nil {
-		return
+	var sums map[string]map[string]int64
+	if ds.Store != nil && projectPath != "" {
+		if values, err := ds.Store.SumMetricsByTool(pid, since); err == nil {
+			sums = values
+		}
 	}
 	for tool, d := range details {
 		if d == nil {
 			continue
 		}
-		m := sums[tool] // nil map reads yield 0 — exactly the "no activity" case
+		m := sums[tool]
+		d.Provenance = telemetry.MetricProvenance{"tokens_saved": telemetry.ProvenanceUnsupported}
+		if _, ok := m["saved"]; ok || m["without"] > 0 {
+			source := telemetry.ProvenanceObserved
+			if tool == "obsidian" || tool == "codebase-memory-mcp" {
+				source = telemetry.ProvenanceEstimated
+			}
+			d.Provenance["tokens_saved"] = source
+		}
+		if _, ok := m["commands"]; ok {
+			d.Provenance["total_commands"] = telemetry.ProvenanceObserved
+		}
+		if _, ok := m["requests"]; ok {
+			d.Provenance["requests"] = telemetry.ProvenanceObserved
+		}
 
 		saved := m["saved"]
 		without := m["without"]
 		if without < saved {
-			without = saved
+			without = 0
 		}
 		with := without - saved
 		if with < 0 {
@@ -380,10 +420,10 @@ func (ds *DashboardServer) applySavingsWindow(projectPath string, details map[st
 		if without > 0 {
 			pct = float64(saved) / float64(without) * 100
 		}
-		if d.PctSaved > 0 {
+		if tool == "rtk" || d.PctSaved > 0 {
 			d.PctSaved = pct
 		}
-		if d.CompressionPct > 0 {
+		if tool == "headroom" || d.CompressionPct > 0 {
 			d.CompressionPct = pct
 		}
 	}
@@ -394,7 +434,7 @@ func (ds *DashboardServer) applySavingsWindow(projectPath string, details map[st
 func normalizeSavings(d *ToolDetail) (saved, without int64) {
 	saved = d.TokensSaved
 	if saved <= 0 {
-		return 0, 0
+		return 0, max(0, d.WithoutDWYTTokens)
 	}
 	without = d.WithoutDWYTTokens
 	if without <= 0 {
@@ -406,11 +446,11 @@ func normalizeSavings(d *ToolDetail) (saved, without int64) {
 		case d.TokensUsed > 0:
 			without = saved + d.TokensUsed
 		default:
-			without = saved * 2
+			return saved, 0
 		}
 	}
 	if without < saved {
-		without = saved
+		without = 0
 	}
 	return saved, without
 }
@@ -437,53 +477,45 @@ func savingsWindowCutoff(window string) (int64, bool) {
 }
 
 type GlobalTokenSavings struct {
-	WithoutDWYTTokens int64  `json:"without_dwyt_tokens"`
-	WithDWYTTokens    int64  `json:"with_dwyt_tokens"`
-	TokensSaved       int64  `json:"tokens_saved"`
-	EstimationSource  string `json:"estimation_source,omitempty"`
+	Provenance        telemetry.MetricProvenance `json:"provenance"`
+	WithoutDWYTTokens int64                      `json:"without_dwyt_tokens"`
+	WithDWYTTokens    int64                      `json:"with_dwyt_tokens"`
+	TokensSaved       int64                      `json:"tokens_saved"`
+	EstimationSource  string                     `json:"estimation_source,omitempty"`
 }
 
 func calculateGlobalTokenSavings(details map[string]*ToolDetail) GlobalTokenSavings {
 	var out GlobalTokenSavings
 	hasLocalEstimates := false
+	complete := true
+	source := telemetry.ProvenanceUnsupported
 	for _, d := range details {
-		if d == nil || d.TokensSaved <= 0 {
+		if d == nil || d.Scope == "global" || (d.Provenance != nil && d.Provenance.For("tokens_saved") == telemetry.ProvenanceUnsupported) {
 			continue
 		}
-		out.TokensSaved += d.TokensSaved
-
-		without := d.WithoutDWYTTokens
-		if without <= 0 {
-			switch {
-			case d.PctSaved > 0:
-				without = int64(float64(d.TokensSaved) / (d.PctSaved / 100))
-			case d.CompressionPct > 0:
-				without = int64(float64(d.TokensSaved) / (d.CompressionPct / 100))
-			case d.TokensUsed > 0:
-				without = d.TokensSaved + d.TokensUsed
-			default:
-				without = d.TokensSaved * 2
-			}
+		saved, without := normalizeSavings(d)
+		if saved == 0 && without == 0 && d.Provenance == nil {
+			continue
 		}
-		if without < d.TokensSaved {
-			without = d.TokensSaved
-		}
-		with := d.WithDWYTTokens
-		if with <= 0 {
-			with = without - d.TokensSaved
-		}
-		if with < 0 {
-			with = 0
-		}
+		source = telemetry.ProvenanceObserved
+		out.TokensSaved += saved
+		complete = complete && without >= saved
 		out.WithoutDWYTTokens += without
-		out.WithDWYTTokens += with
-		if strings.HasPrefix(d.EstimationSource, "local_estimate") {
+		out.WithDWYTTokens += max(0, without-saved)
+		if d.EstimationSource != "" || d.Provenance.For("tokens_saved") == telemetry.ProvenanceEstimated {
 			hasLocalEstimates = true
 		}
 	}
 	if hasLocalEstimates {
-		out.EstimationSource = "rtk/headroom real metrics plus local estimates for codebase/obsidian"
+		source = telemetry.ProvenanceEstimated
+		out.EstimationSource = "includes project MCP estimates"
 	}
+	baseline := source
+	if !complete || out.WithoutDWYTTokens == 0 {
+		out.WithoutDWYTTokens, out.WithDWYTTokens = 0, 0
+		baseline = telemetry.ProvenanceUnsupported
+	}
+	out.Provenance = telemetry.MetricProvenance{"tokens_saved": source, "without_dwyt_tokens": baseline, "with_dwyt_tokens": baseline}
 	return out
 }
 
@@ -525,7 +557,7 @@ func installedSince(binPath string) (int64, string) {
 
 func (ds *DashboardServer) loadedRepos() []string {
 	if ds.Store != nil {
-		if pj, err := ds.Store.GetProjectByPath(ds.DefaultProject); err == nil {
+		if pj, err := ds.Store.GetProjectByPath(ds.defaultStatusProject()); err == nil {
 			return []string{pj.Path}
 		}
 	}
@@ -577,22 +609,17 @@ func (ds *DashboardServer) detailRTK(projectPath string) *ToolDetail {
 	d.UptimeLabel = label
 
 	var m *status.RTKMetrics
-	scope := "project"
 	if projectPath != "" {
 		// Strictly project-scoped first.
 		m = status.GetRTKMetricsForPathBinary(ds.rtkPath(), projectPath)
-	}
-	if m == nil {
-		// The project isn't RTK-initialized (no .rtk) — show the global RTK
-		// totals so the card isn't empty, clearly labelled as global scope.
-		m = status.GetRTKMetricsForBinary(ds.rtkPath())
-		scope = "global"
 	}
 	if m != nil {
 		d.TokensSaved = m.TokensSaved
 		d.TotalCommands = m.TotalCommands
 		d.PctSaved = m.PctSaved
-		d.Scope = scope
+		d.Scope = "project"
+		d.WithoutDWYTTokens = m.TotalInput
+		d.WithDWYTTokens = max(0, m.TotalInput-m.TokensSaved)
 	}
 	if projectPath != "" {
 		d.Repos = []string{projectPath}
@@ -698,9 +725,13 @@ func headroomCompressionPct(stats map[string]interface{}) float64 {
 }
 
 func (ds *DashboardServer) detailObsidian(projectPath string) *ToolDetail {
-	d := &ToolDetail{Repos: ds.loadedRepos()}
+	d := &ToolDetail{Repos: []string{projectPath}}
+	if projectPath != ds.defaultStatusProject() {
+		d.UptimeSecs = -1
+		return d
+	}
 	pb := ds.projectObsidian()
-	if pb == nil {
+	if pb == nil || pb.ProjectPath != projectPath {
 		d.UptimeSecs = -1
 		return d
 	}

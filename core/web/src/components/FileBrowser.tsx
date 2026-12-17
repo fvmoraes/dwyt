@@ -64,10 +64,10 @@ export default function FileBrowser({ onSelect, selected, initialPath }: Props) 
         ) : entries.length === 0 ? (
           <div style={{ padding: 10, fontSize: 13, color: 'var(--muted)' }}>—</div>
         ) : entries.map(entry => (
-          <div key={entry.path}
+          <button type="button" key={entry.path}
             onClick={() => handleClick(entry)}
             style={{
-              display: 'flex', alignItems: 'center', gap: 6,
+              display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left',
               padding: '4px 8px', cursor: 'pointer', fontSize: 13,
               borderBottom: '1px solid var(--ctp-surface0)',
               background: selected === entry.path ? 'var(--ctp-surface1)' : 'transparent',
@@ -77,7 +77,7 @@ export default function FileBrowser({ onSelect, selected, initialPath }: Props) 
             <span style={{ fontSize: 12, width: 14, textAlign: 'center' }}>{entry.is_dir ? '📁' : '📄'}</span>
             <span style={{ flex: 1, fontWeight: selected === entry.path ? 600 : 400 }}>{entry.name}</span>
             {entry.is_dir && <span style={{ color: 'var(--muted)', fontSize: 12 }}>▸</span>}
-          </div>
+          </button>
         ))}
       </div>
     </div>

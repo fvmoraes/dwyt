@@ -77,6 +77,16 @@ func TestStartupTaxReportShape(t *testing.T) {
 	}
 }
 
+func TestStartupTaxIsolatedResults(t *testing.T) {
+	first := MeasureStartupTax([]byte("a"))
+	first.MCPs[0].Name = "changed"
+	first.MCPs[0].PerTool[0].Name = "changed"
+	next := MeasureStartupTax(nil)
+	if next.MCPs[0].Name == "changed" || next.MCPs[0].PerTool[0].Name == "changed" || next.ManagedInstructionBytes != 0 {
+		t.Fatal("a caller modified the next report")
+	}
+}
+
 func TestStartupTaxPerToolSumsToTotal(t *testing.T) {
 	report := MeasureStartupTax(nil)
 	for _, mcpReport := range report.MCPs {

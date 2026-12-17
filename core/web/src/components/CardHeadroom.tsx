@@ -1,6 +1,6 @@
 import type { ComponentStatus, ToolDetail, BadgeText, ToolState } from '../types'
 import { CardHeader, ComponentStatusRows, Row, Hr, RepoRow } from './CardParts'
-import { fmtKnown } from '../utils'
+import { scopedMetric } from '../utils'
 import Button from './Button'
 
 interface Props {
@@ -28,10 +28,12 @@ export default function CardHeadroom({ det, component, badge, repoName, indexPat
     <details className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <summary className="card-summary">
         <CardHeader label={t.compressionActive} color="var(--peach)" state={state} badgeText={badgeText} />
-        <Row label={t.tokensSavedLabel} value={scoped ? fmtKnown(det.tokens_saved) : '—'} />
+        <div className="metrics">
+          <Row label={t.tokensSavedLabel} value={scopedMetric(det, 'tokens_saved')} />
+          <Row label={t.requests} value={scopedMetric(det, 'requests')} />
+        </div>
       </summary>
-      <Row label={t.requests} value={scoped ? String(det.requests) : '—'} />
-      <Row label={t.compression} value={scoped && det.compression_pct ? `${det.compression_pct.toFixed(1)}%` : '—'} />
+      <Row label={t.compression} value={scoped && det.without_dwyt_tokens && det.compression_pct != null ? `${det.compression_pct.toFixed(1)}%` : '-'} />
       <Row label={t.uptime} value={det?.uptime_label || '—'} />
       <ComponentStatusRows component={component} t={t} />
       <RepoRow projectName={repoName} projectPath={indexPath} label={t.repos} />

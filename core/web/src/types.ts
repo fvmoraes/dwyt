@@ -15,6 +15,7 @@ export interface ToolInfo {
 }
 
 export interface ToolDetail {
+  provenance?: Record<string, string>
   tokens_saved: number
   tokens_used?: number
   without_dwyt_tokens?: number

@@ -37,8 +37,15 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
   }, [onProjectsLoaded])
 
   useEffect(() => {
-    loadProjects()
+    if (open) void loadProjects()
   }, [open, loadProjects])
+
+  useEffect(() => {
+    if (!open) return
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') onToggle(false) }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [open, onToggle])
 
   // Close the per-project menu when clicking anywhere outside it.
   useEffect(() => {
@@ -51,7 +58,7 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
   async function switchTo(path: string) {
     setSwitching(path)
     try {
-      const r = await fetch('http://localhost:2737/api/project/switch', {
+      const r = await fetch('/api/project/switch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path }),
@@ -86,6 +93,7 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
   return (
     <>
       <button
+        aria-controls="projects" aria-expanded={open} aria-label={t.allRepos}
         onClick={() => onToggle(!open)}
         style={{
           position: 'fixed', top: 4, left: 4, zIndex: 1001,
@@ -105,7 +113,7 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
           style={{ position: 'fixed', inset: 0, zIndex: 998, background: 'rgba(0,0,0,0.3)' }} />
       )}
 
-      <div style={{
+      <nav id="projects" aria-label={t.allRepos} inert={!open} style={{
         position: 'fixed', top: 0, left: 0, bottom: 0, zIndex: 999,
         width: 270, background: 'var(--bg)', borderRight: '1px solid var(--border)',
         transform: open ? 'translateX(0)' : 'translateX(-100%)',
@@ -113,7 +121,7 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
         padding: '40px 12px 12px', overflowY: 'auto',
       }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
-          Projects ({projects.length})
+          {t.allRepos} ({projects.length})
         </div>
 
         {projects.length === 0 && (
@@ -138,7 +146,7 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <div
+              <button type="button"
                 onClick={() => !isSwitching && !isRemoving && switchTo(p.path)}
                 style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 1, minWidth: 0, cursor: isSwitching || isRemoving ? 'wait' : 'pointer' }}
               >
@@ -160,7 +168,7 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
                     {p.id}
                   </span>
                 )}
-              </div>
+              </button>
               <button
                 title={t.projectMenu}
                 onClick={(e) => { e.stopPropagation(); setMenuFor(menuOpen ? null : p.id) }}
@@ -207,7 +215,7 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
             )}
           </div>
         )})}
-      </div>
+      </nav>
     </>
   )
 }

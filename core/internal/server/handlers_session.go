@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fvmoraes/dwyt/internal/db"
+	"github.com/fvmoraes/dwyt/internal/telemetry"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,10 +20,9 @@ import (
 // "tokens saved" answerable per sitting instead of only as an ever-growing
 // lifetime total.
 const (
-	defaultSessionGapSecs  = 30 * 60
-	sessionLookback        = 7 * 24 * time.Hour
-	sessionListLimit       = 8
-	sessionMaxTimestampPad = 1
+	defaultSessionGapSecs = 30 * 60
+	sessionLookback       = 7 * 24 * time.Hour
+	sessionListLimit      = 8
 )
 
 // sessionSpan is one contiguous activity session, in unix seconds.
@@ -48,28 +48,30 @@ func sessionize(ts []int64, gapSecs int64) []sessionSpan {
 }
 
 type sessionModelView struct {
-	Model            string  `json:"model"`
-	Variant          string  `json:"variant,omitempty"`
-	Effort           string  `json:"effort,omitempty"`
-	Requests         int     `json:"requests"`
-	ObservedRequests int     `json:"observed_requests"`
-	TokensTotal      int     `json:"tokens_total"`
-	TokensPerSec     float64 `json:"tokens_per_sec"`
-	SharePct         float64 `json:"share_pct"`
+	Provenance       telemetry.MetricProvenance `json:"provenance"`
+	Model            string                     `json:"model"`
+	Variant          string                     `json:"variant,omitempty"`
+	Effort           string                     `json:"effort,omitempty"`
+	Requests         int                        `json:"requests"`
+	ObservedRequests int                        `json:"observed_requests"`
+	TokensTotal      int                        `json:"tokens_total"`
+	TokensPerSec     float64                    `json:"tokens_per_sec"`
+	SharePct         float64                    `json:"share_pct"`
 }
 
 type sessionLLMView struct {
-	Available        bool               `json:"available"`
-	Reason           string             `json:"reason,omitempty"`
-	Requests         int                `json:"requests"`
-	ObservedRequests int                `json:"observed_requests"`
-	InputTokens      int                `json:"input_tokens"`
-	OutputTokens     int                `json:"output_tokens"`
-	ReasoningTokens  int                `json:"reasoning_tokens"`
-	CachedTokens     int                `json:"cached_tokens"`
-	TokensPerSec     *float64           `json:"tokens_per_sec"`
-	DurationSecs     int64              `json:"duration_secs"`
-	Models           []sessionModelView `json:"models"`
+	Provenance       telemetry.MetricProvenance `json:"provenance"`
+	Available        bool                       `json:"available"`
+	Reason           string                     `json:"reason,omitempty"`
+	Requests         int                        `json:"requests"`
+	ObservedRequests int                        `json:"observed_requests"`
+	InputTokens      int                        `json:"input_tokens"`
+	OutputTokens     int                        `json:"output_tokens"`
+	ReasoningTokens  int                        `json:"reasoning_tokens"`
+	CachedTokens     int                        `json:"cached_tokens"`
+	TokensPerSec     *float64                   `json:"tokens_per_sec"`
+	DurationSecs     int64                      `json:"duration_secs"`
+	Models           []sessionModelView         `json:"models"`
 }
 
 // apiSessionSummary serves GET /api/session/summary — the current session (and
@@ -78,7 +80,7 @@ type sessionLLMView struct {
 func (ds *DashboardServer) apiSessionSummary(c *gin.Context) {
 	projectPath := c.Query("path")
 	if projectPath == "" {
-		projectPath = ds.DefaultProject
+		projectPath = ds.defaultStatusProject()
 	}
 	if projectPath == "" || ds.Store == nil {
 		c.JSON(http.StatusOK, gin.H{"available": false, "reason": "no project selected"})
@@ -124,18 +126,29 @@ func (ds *DashboardServer) apiSessionSummary(c *gin.Context) {
 	// the windowed cards use.
 	var savedTotal, withoutTotal int64
 	byTool := map[string]int64{}
-	if sums, err := ds.Store.SumMetricsByToolBetween(pid, cur.Start, cur.End+sessionMaxTimestampPad); err == nil {
+	source := telemetry.ProvenanceUnsupported
+	if sums, err := ds.Store.SumMetricsByToolBetween(pid, cur.Start, cur.End); err == nil {
 		for tool, m := range sums {
+			if _, ok := m["saved"]; !ok && m["without"] == 0 {
+				continue
+			}
+			if source == telemetry.ProvenanceUnsupported {
+				source = telemetry.ProvenanceObserved
+			}
+			if tool == "codebase-memory-mcp" || tool == "obsidian" {
+				source = telemetry.ProvenanceEstimated
+			}
 			savedTotal += m["saved"]
 			withoutTotal += m["without"]
 			byTool[tool] = m["saved"]
 		}
 	}
-	if withoutTotal < savedTotal {
-		withoutTotal = savedTotal
+	baseline := source
+	if withoutTotal < savedTotal || withoutTotal == 0 {
+		baseline = telemetry.ProvenanceUnsupported
 	}
 
-	mcpCalls, _, _, mcpByTool, err := ds.Store.MCPUsageBetween(pid, cur.Start, cur.End+sessionMaxTimestampPad)
+	mcpCalls, _, _, mcpByTool, err := ds.Store.MCPUsageBetween(pid, cur.Start, cur.End)
 	if err != nil {
 		mcpCalls, mcpByTool = 0, map[string]int64{}
 	}
@@ -143,11 +156,12 @@ func (ds *DashboardServer) apiSessionSummary(c *gin.Context) {
 	llm := ds.sessionLLM(pid, cur)
 
 	type prevView struct {
-		StartedAt    string `json:"started_at"`
-		LastActivity string `json:"last_activity"`
-		DurationSecs int64  `json:"duration_secs"`
-		TokensSaved  int64  `json:"tokens_saved"`
-		MCPCalls     int64  `json:"mcp_calls"`
+		Provenance   telemetry.MetricProvenance `json:"provenance"`
+		StartedAt    string                     `json:"started_at"`
+		LastActivity string                     `json:"last_activity"`
+		DurationSecs int64                      `json:"duration_secs"`
+		TokensSaved  int64                      `json:"tokens_saved"`
+		MCPCalls     int64                      `json:"mcp_calls"`
 	}
 	var previous []prevView
 	for _, span := range spans[1:] {
@@ -155,16 +169,27 @@ func (ds *DashboardServer) apiSessionSummary(c *gin.Context) {
 			break
 		}
 		var s int64
-		if sums, err := ds.Store.SumMetricsByToolBetween(pid, span.Start, span.End+sessionMaxTimestampPad); err == nil {
-			for _, m := range sums {
+		prevSource := telemetry.ProvenanceUnsupported
+		if sums, err := ds.Store.SumMetricsByToolBetween(pid, span.Start, span.End); err == nil {
+			for tool, m := range sums {
+				if _, ok := m["saved"]; !ok && m["without"] == 0 {
+					continue
+				}
+				if prevSource == telemetry.ProvenanceUnsupported {
+					prevSource = telemetry.ProvenanceObserved
+				}
+				if tool == "codebase-memory-mcp" || tool == "obsidian" {
+					prevSource = telemetry.ProvenanceEstimated
+				}
 				s += m["saved"]
 			}
 		}
-		calls, _, _, _, err := ds.Store.MCPUsageBetween(pid, span.Start, span.End+sessionMaxTimestampPad)
+		calls, _, _, _, err := ds.Store.MCPUsageBetween(pid, span.Start, span.End)
 		if err != nil {
 			calls = 0
 		}
 		previous = append(previous, prevView{
+			Provenance:   telemetry.MetricProvenance{"tokens_saved": prevSource},
 			StartedAt:    time.Unix(span.Start, 0).UTC().Format(time.RFC3339),
 			LastActivity: time.Unix(span.End, 0).UTC().Format(time.RFC3339),
 			DurationSecs: span.End - span.Start,
@@ -183,9 +208,10 @@ func (ds *DashboardServer) apiSessionSummary(c *gin.Context) {
 			"duration_secs": cur.End - cur.Start,
 		},
 		"savings": gin.H{
+			"provenance":          telemetry.MetricProvenance{"tokens_saved": source, "without_dwyt_tokens": baseline, "with_dwyt_tokens": baseline},
 			"tokens_saved":        savedTotal,
 			"without_dwyt_tokens": withoutTotal,
-			"with_dwyt_tokens":    withoutTotal - savedTotal,
+			"with_dwyt_tokens":    max(0, withoutTotal-savedTotal),
 			"by_tool":             byTool,
 		},
 		"mcp": gin.H{
@@ -206,7 +232,7 @@ func (ds *DashboardServer) sessionLLM(pid string, span sessionSpan) sessionLLMVi
 		view.Reason = "telemetry not initialized"
 		return view
 	}
-	usages, err := ds.Telemetry.SessionUsage(pid, time.Unix(span.Start, 0), time.Unix(span.End+sessionMaxTimestampPad, 0))
+	usages, err := ds.Telemetry.SessionUsage(pid, time.Unix(span.Start, 0), time.Unix(span.End, 0))
 	if err != nil {
 		view.Reason = "telemetry query failed"
 		return view
@@ -217,6 +243,17 @@ func (ds *DashboardServer) sessionLLM(pid string, span sessionSpan) sessionLLMVi
 	}
 
 	view.Available = true
+	view.Provenance = telemetry.MetricProvenance{}
+	for _, metric := range []string{telemetry.MetricInputTokens, telemetry.MetricOutputTokens, telemetry.MetricReasoningTokens, telemetry.MetricCachedInputTokens} {
+		var sources []telemetry.Provenance
+		for _, u := range usages {
+			sources = append(sources, u.Provenance.For(metric))
+		}
+		view.Provenance[metric] = telemetry.CombineProvenance(sources...)
+	}
+	view.Provenance["cached_tokens"] = view.Provenance[telemetry.MetricCachedInputTokens]
+	totalSource := telemetry.CombineProvenance(view.Provenance[telemetry.MetricInputTokens], view.Provenance[telemetry.MetricOutputTokens])
+	view.Provenance["tokens_per_sec"] = telemetry.ProvenanceUnsupported
 	var total int64
 	var first, last int64
 	for _, u := range usages {
@@ -237,7 +274,9 @@ func (ds *DashboardServer) sessionLLM(pid string, span sessionSpan) sessionLLMVi
 	view.DurationSecs = last - first
 
 	for _, u := range usages {
+		source := telemetry.CombineProvenance(u.Provenance.For(telemetry.MetricInputTokens), u.Provenance.For(telemetry.MetricOutputTokens))
 		mv := sessionModelView{
+			Provenance:       telemetry.MetricProvenance{"tokens_total": source, "tokens_per_sec": telemetry.ProvenanceUnsupported, "share_pct": telemetry.ProvenanceUnsupported},
 			Model:            u.Model,
 			Variant:          u.Variant,
 			Effort:           u.Effort,
@@ -245,15 +284,18 @@ func (ds *DashboardServer) sessionLLM(pid string, span sessionSpan) sessionLLMVi
 			ObservedRequests: u.ObservedRequests,
 			TokensTotal:      u.TotalTokens(),
 		}
-		if spanSecs := u.LastTS - u.FirstTS; spanSecs > 0 && u.TotalTokens() > 0 {
+		if spanSecs := u.LastTS - u.FirstTS; spanSecs > 0 && source != telemetry.ProvenanceUnsupported {
+			mv.Provenance["tokens_per_sec"] = source
 			mv.TokensPerSec = float64(u.TotalTokens()) / float64(spanSecs)
 		}
-		if total > 0 {
+		if total > 0 && totalSource != telemetry.ProvenanceUnsupported {
+			mv.Provenance["share_pct"] = totalSource
 			mv.SharePct = float64(u.TotalTokens()) / float64(total) * 100
 		}
 		view.Models = append(view.Models, mv)
 	}
-	if total > 0 && view.DurationSecs > 0 {
+	if totalSource != telemetry.ProvenanceUnsupported && view.DurationSecs > 0 {
+		view.Provenance["tokens_per_sec"] = totalSource
 		tps := float64(total) / float64(view.DurationSecs)
 		view.TokensPerSec = &tps
 	}

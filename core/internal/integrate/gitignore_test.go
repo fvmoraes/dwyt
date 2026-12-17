@@ -1,10 +1,12 @@
 package integrate
 
 import (
+	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEnsureGitignoreBlock_CreatesWhenNotExists(t *testing.T) {
@@ -239,6 +241,62 @@ func TestEnsureGitignoreBlock_CRLFDoesNotAccumulateBlankLines(t *testing.T) {
 		content = readTestFile(t, filepath.Join(projectPath, ".gitignore"))
 		if strings.Contains(content, "end\n\r\n") || strings.Contains(content, "end\r\n\r\n") {
 			t.Fatalf("attempt %d: orphaned blank line after end marker:\n%q", i, content)
+		}
+	}
+}
+
+func TestGitignoreConvergesWithoutRewriting(t *testing.T) {
+	const lf = "# dwyt start\n*mcp.json\n*opencode.json\n# dwyt end\n"
+	const crlf = "# dwyt start\r\n*mcp.json\r\n*opencode.json\r\n# dwyt end\r\n"
+	const comment = "# example: # dwyt start\nmine\n# dwyt end here\n"
+	for _, tt := range []struct{ name, input, want string }{
+		{"crlf", "mine\r\n\r\n" + crlf, "mine\r\n\r\n" + crlf},
+		{"append crlf", "mine\r\n\r\n", "mine\r\n\r\n" + crlf},
+		{"append unfinished line", "foo\r\nbar", "foo\r\nbar\r\n\r\n" + crlf},
+		{"no trailing newline", lf[:len(lf)-1], lf[:len(lf)-1]},
+		{"bom", "\ufeff# dwyt start\r\nold\r\n# dwyt end\r\n", "\ufeff" + crlf},
+		{"duplicates", lf + "mine\n" + crlf + "# end", lf + "mine\n# end"},
+		{"comments", comment, comment + "\n" + lf},
+		{"mixed", "keep\n" + crlf + "tail\n", "keep\n" + crlf + "tail\n"},
+		{"existing rule", "*mcp.json\n", "*mcp.json\n\n# dwyt start\n*opencode.json\n# dwyt end\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, ".gitignore")
+			writeTestFile(t, path, tt.input)
+			if err := EnsureGitignoreBlock(dir); err != nil {
+				t.Fatal(err)
+			}
+			got := readTestFile(t, path)
+			if got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+			stamp := time.Unix(1000000000, 0)
+			if err := os.Chtimes(path, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			for range 3 {
+				if err := EnsureGitignoreBlock(dir); err != nil {
+					t.Fatal(err)
+				}
+				if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(stamp) {
+					t.Fatalf("unchanged file rewritten: %v (%v)", info, err)
+				}
+				if sha256.Sum256([]byte(readTestFile(t, path))) != sha256.Sum256([]byte(got)) {
+					t.Fatal("hash changed")
+				}
+			}
+		})
+	}
+}
+
+func TestGitignoreRejectsAmbiguousContent(t *testing.T) {
+	for _, input := range []string{"# dwyt start\nmine\n", "# dwyt end\n", "\xff\xfeA\x00", "# dwyt start\nmine\n" + gitignoreManagedBlock} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, ".gitignore")
+		writeTestFile(t, path, input)
+		if EnsureGitignoreBlock(dir) == nil || readTestFile(t, path) != input {
+			t.Errorf("ambiguous content must remain untouched: %q", input)
 		}
 	}
 }

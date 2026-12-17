@@ -5,19 +5,10 @@ export function CardHeader({ label, color, state, badgeText }: {
   label: string; color: string; state: ToolState; badgeText: BadgeText
 }) {
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color }}>{label}</span>
-          <span style={{ fontSize: 11 }}>{badgeText.icon}</span>
-          <span style={{ fontSize: 10, fontWeight: 700, color: badgeText.color }}>{badgeText.text}</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <span className={`status-dot ${getDotClass(state)}`} />
-          {/* Native <details> collapses the card; index.css swaps this glyph. */}
-          <span className="card-chevron" />
-        </div>
-      </div>
+    <div className="card-heading">
+      <strong style={{ color }}>{label}</strong>
+      <small><i aria-hidden="true" className={`status-dot ${getDotClass(state)}`} />{badgeText.text}</small>
+      <span className="card-chevron" aria-hidden="true" />
     </div>
   )
 }

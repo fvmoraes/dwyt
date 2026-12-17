@@ -1,6 +1,6 @@
 import type { ComponentStatus, ToolDetail, MCPRegistry, BadgeText, ToolState } from '../types'
 import { CardHeader, ComponentStatusRows, Row, Hr, RepoRow } from './CardParts'
-import { fmtKnown } from '../utils'
+import { fmtKnown, scopedMetric } from '../utils'
 import Button from './Button'
 import MCPFeedbackBanner from './MCPFeedbackBanner'
 
@@ -44,9 +44,12 @@ export default function CardCodebase(props: Props) {
     <details className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <summary className="card-summary">
         <CardHeader label={t.codeMap} color="var(--green)" state={state} badgeText={b} />
-        <Row label={t.tokensSavedLabel} value={fmtKnown(det?.tokens_saved)} title={det?.savings_basis} />
-        <Row label={t.status} value={isIndexed ? t.indexed : (state === 'not_installed' ? t.notInstalled : t.notIndexed)} />
+        <div className="metrics">
+          <Row label={t.tokensSavedLabel} value={scopedMetric(det, 'tokens_saved')} title={det?.savings_basis} />
+          <Row label={t.graphNodes} value={fmtKnown(det?.indexed_nodes)} />
+        </div>
       </summary>
+      <Row label={t.status} value={isIndexed ? t.indexed : (state === 'not_installed' ? t.notInstalled : t.notIndexed)} />
       <ComponentStatusRows component={component} t={t} />
       <RepoRow projectName={props.repoName} projectPath={indexPath} label={t.repos} />
       <Hr />
@@ -63,9 +66,7 @@ export default function CardCodebase(props: Props) {
           </div>
           {indexing && (
             <div style={{ marginTop: 2 }}>
-              <div className="progress-bar">
-                <div className="progress-fill" style={{ width: '60%', background: 'var(--green)', animation: 'pulse 1.5s infinite' }} />
-              </div>
+              <progress aria-label={t.indexingInBg} />
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t.indexingInBg}</span>
             </div>
           )}

@@ -1,37 +1,101 @@
 package install
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
+
+const maxMetadataBytes = 2 << 20
 
 // httpClient é o client HTTP compartilhado pelos installers. Todos os
 // downloads (scripts curtos do install.sh upstream, DMGs de centenas de MB,
 // AppImages do Obsidian) precisam de um teto. Sem timeout, uma rede ruim
 // segura o install indefinidamente e o wizard fica preso em "installing".
-var httpClient = &http.Client{Timeout: 5 * time.Minute}
+var httpClient = &http.Client{
+	Timeout: 5 * time.Minute,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		// Metadata must come directly from the API. Only release downloads
+		// need a redirect to GitHub's signed asset URLs.
+		if len(via) == 0 || len(via) >= 10 || via[0].URL.Host != "github.com" {
+			return fmt.Errorf("unexpected installer redirect")
+		}
+		if req.URL.Scheme == "https" && req.URL.User == nil {
+			switch req.URL.Host {
+			case "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com":
+				return nil
+			}
+		}
+		return fmt.Errorf("untrusted release redirect")
+	},
+}
+
+// openDownload returns a successful response. Callers must bound the actual
+// bytes read as well: Content-Length may be absent.
+func openDownload(rawURL string, limit int64) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if req.URL.Scheme != "https" || req.URL.User != nil {
+		return nil, fmt.Errorf("refusing insecure installer URL")
+	}
+	switch req.URL.Host {
+	case "api.github.com", "github.com", "raw.githubusercontent.com":
+	default:
+		return nil, fmt.Errorf("untrusted installer host %q", req.URL.Host)
+	}
+	req.Header.Set("User-Agent", "dwyt-installer")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK || resp.ContentLength > limit {
+		resp.Body.Close()
+		return nil, fmt.Errorf("invalid download: HTTP %d, length %d (max %d)", resp.StatusCode, resp.ContentLength, limit)
+	}
+	return resp, nil
+}
+
+func readBounded(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("download exceeds %d bytes", limit)
+	}
+	return data, nil
+}
+
+func fetchBytes(url string, limit int64) ([]byte, error) {
+	resp, err := openDownload(url, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := readBounded(resp.Body, limit)
+	if err != nil {
+		return nil, err
+	}
+	if resp.ContentLength >= 0 && int64(len(data)) != resp.ContentLength {
+		return nil, fmt.Errorf("download length mismatch")
+	}
+	return data, nil
+}
 
 // fetch baixa o corpo de uma URL como string. Vazio se falhar — chamadores
 // devem checar se a string é vazia antes de seguir. Recusa esquemas que não
 // sejam HTTPS: scripts de install são canalizados para o shell, então um
 // downgrade para HTTP (MITM) seria um vetor de execução de código.
 func fetch(url string) string {
-	if !strings.HasPrefix(strings.ToLower(url), "https://") {
-		return ""
-	}
-	resp, err := httpClient.Get(url)
+	body, err := fetchBytes(url, maxMetadataBytes)
 	if err != nil {
 		return ""
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return ""
-	}
-	body, _ := io.ReadAll(resp.Body)
 	return string(body)
 }
 
@@ -91,12 +155,10 @@ func sameFile(a, b string) bool {
 // canWriteDir testa se o processo atual pode criar arquivos em dir, sem
 // efeitos colaterais persistentes.
 func canWriteDir(dir string) bool {
-	probe := filepath.Join(dir, ".dwyt-write-probe")
-	f, err := os.Create(probe)
+	f, err := os.CreateTemp(dir, ".dwyt-write-probe-*")
 	if err != nil {
 		return false
 	}
-	f.Close()
-	os.Remove(probe)
-	return true
+	err = f.Close()
+	return os.Remove(f.Name()) == nil && err == nil
 }

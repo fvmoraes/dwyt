@@ -1,7 +1,7 @@
 import { type ChangeEvent } from 'react'
 import type { ComponentStatus, ToolDetail, BadgeText, ToolState, MCPRegistry } from '../types'
 import { CardHeader, ComponentStatusRows, Row, Hr, RepoRow } from './CardParts'
-import { fmtKnown } from '../utils'
+import { fmtKnown, scopedMetric } from '../utils'
 import Button from './Button'
 import MCPFeedbackBanner from './MCPFeedbackBanner'
 
@@ -11,7 +11,7 @@ interface Props {
   badge: (s: ToolState) => BadgeText
   repoName: string
   indexPath: string
-  obsidianCount: number
+  obsidianCount: number | null
   savingBrain: boolean
   openingBrain: boolean
   openingDir: boolean
@@ -58,16 +58,18 @@ export default function CardObsidian({
     <details className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <summary className="card-summary">
         <CardHeader label={t.obsidianActive} color="var(--mauve)" state={state} badgeText={badgeText} />
-        <Row label={t.tokensSavedLabel} value={fmtKnown(det?.tokens_saved)} title={det?.savings_basis} />
+        <div className="metrics">
+          <Row label={t.tokensSavedLabel} value={scopedMetric(det, 'tokens_saved')} title={det?.savings_basis} />
+          <Row label={t.memories} value={fmtKnown(obsidianCount)} />
+        </div>
       </summary>
-      <Row label={t.memories} value={obsidianCount > 0 ? String(obsidianCount) : t.noMemoriesYet} />
       <Row label={t.uptime} value={det?.uptime_label || '—'} />
       <ComponentStatusRows component={component} t={t} />
       <RepoRow projectName={repoName} projectPath={indexPath} label={t.repos} />
       <Hr />
       <MCPFeedbackBanner feedback={configureFeedback} name="obsidian" onDismiss={onDismissFeedback} />
       <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
-        <select value={saveType} onChange={(e: ChangeEvent<HTMLSelectElement>) => setSaveType(e.target.value)}
+        <select aria-label={t.noteType} value={saveType} onChange={(e: ChangeEvent<HTMLSelectElement>) => setSaveType(e.target.value)}
           style={{ fontSize: 11, padding: '2px 4px', background: 'var(--card)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 4 }}>
           <option value="note">note</option>
           <option value="decision">decision</option>

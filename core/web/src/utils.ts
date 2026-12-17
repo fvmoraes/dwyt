@@ -1,3 +1,11 @@
+import type { ToolDetail } from './types'
+
+export function scopedMetric(detail: ToolDetail | undefined, key: 'tokens_saved' | 'total_commands' | 'requests') {
+  const source = detail?.provenance?.[key]
+  if (!detail || detail.scope === 'global' || !source || source === 'unsupported') return '-'
+  return (source === 'estimated' ? '~' : '') + fmtKnown(detail[key])
+}
+
 export function logColor(msg: string) {
   if (/not installed|não instalado|offline/.test(msg)) return 'var(--peach)'
   if (/error|erro/.test(msg)) return 'var(--red)'
@@ -8,7 +16,7 @@ export function logColor(msg: string) {
 // zero: null/undefined -> "—", a computed 0 -> "0". Global-scope fallbacks are
 // never fed through this helper; callers gate them before formatting.
 export function fmtKnown(n: number | null | undefined): string {
-  if (n === null || n === undefined) return '—'
+  if (n === null || n === undefined || !Number.isFinite(n)) return '-'
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
   if (n >= 1_000) return (n / 1_000).toFixed(0) + 'K'
   return String(n)

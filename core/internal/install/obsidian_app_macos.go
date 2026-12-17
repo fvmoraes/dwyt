@@ -2,8 +2,6 @@ package install
 
 import (
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,16 +43,16 @@ func tryHomebrewCask() (string, bool) {
 }
 
 func installObsidianMacOSDMG() (string, error) {
-	url, err := latestObsidianMacDMGURL()
+	asset, err := latestObsidianAsset("darwin", runtime.GOARCH)
 	if err != nil {
 		return "", fmt.Errorf("obsidian: %w (instale manualmente: https://obsidian.md/download)", err)
 	}
-	dmgPath := filepath.Join(os.TempDir(), "Obsidian-dwyt.dmg")
-	defer os.Remove(dmgPath)
-
-	if err := downloadDMG(url, dmgPath); err != nil {
+	fmt.Printf("  → obsidian: baixando DMG de %s\n", asset.URL)
+	dmgPath, err := downloadObsidianAsset(asset, "")
+	if err != nil {
 		return "", err
 	}
+	defer os.Remove(dmgPath)
 	mount, detach, err := mountDMG(dmgPath)
 	if err != nil {
 		return "", err
@@ -62,7 +60,7 @@ func installObsidianMacOSDMG() (string, error) {
 	defer detach()
 
 	src := filepath.Join(mount, "Obsidian.app")
-	if _, err := os.Stat(src); err != nil {
+	if fi, err := os.Lstat(src); err != nil || !fi.IsDir() {
 		return "", fmt.Errorf("obsidian: Obsidian.app não encontrado em %s", mount)
 	}
 	target, err := chooseObsidianTargetDir()
@@ -72,58 +70,25 @@ func installObsidianMacOSDMG() (string, error) {
 	return copyObsidianApp(src, target)
 }
 
-func downloadDMG(url, dmgPath string) error {
-	fmt.Printf("  → obsidian: baixando DMG de %s\n", url)
-	resp, err := httpClient.Get(url)
-	if err != nil {
-		return fmt.Errorf("obsidian download: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("obsidian download HTTP %d", resp.StatusCode)
-	}
-	dmgFile, err := os.Create(dmgPath)
-	if err != nil {
-		return fmt.Errorf("obsidian: criar dmg: %w", err)
-	}
-	if _, err := io.Copy(dmgFile, resp.Body); err != nil {
-		dmgFile.Close()
-		return fmt.Errorf("obsidian: leitura do dmg: %w", err)
-	}
-	return dmgFile.Close()
-}
-
 // mountDMG monta o DMG e retorna o mount point com uma função detach que o
 // chamador deve invocar (defer) pra liberar o volume.
 func mountDMG(dmgPath string) (mount string, detach func(), err error) {
 	fmt.Printf("  → obsidian: montando DMG...\n")
-	attachOut, err := exec.Command("hdiutil", "attach", "-nobrowse", "-noautoopen", "-quiet", dmgPath).Output()
+	mount, err = os.MkdirTemp("", "dwyt-obsidian-mount-*")
 	if err != nil {
+		return "", nil, err
+	}
+	// Set the mount point explicitly; hdiutil's tabular output can be empty.
+	args := []string{"attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, dmgPath}
+	if err := exec.Command("hdiutil", args...).Run(); err != nil {
+		_ = os.Remove(mount)
 		return "", nil, fmt.Errorf("obsidian: hdiutil attach: %w", err)
 	}
-	mount = parseHdiutilMountPoint(string(attachOut))
-	if mount == "" {
-		return "", nil, fmt.Errorf("obsidian: ponto de montagem não detectado no output do hdiutil")
+	detach = func() {
+		_ = exec.Command("hdiutil", "detach", "-quiet", mount).Run()
+		_ = os.Remove(mount)
 	}
-	detach = func() { exec.Command("hdiutil", "detach", "-quiet", mount).Run() }
 	return mount, detach, nil
-}
-
-// parseHdiutilMountPoint extrai o mount point (ex: /Volumes/Obsidian 1.5.x)
-// da saída tabular de `hdiutil attach`. Cada linha tem
-// <device>\t<filesystem>\t<mount point> (campos podem faltar).
-func parseHdiutilMountPoint(out string) string {
-	for _, line := range strings.Split(out, "\n") {
-		cols := strings.Split(line, "\t")
-		if len(cols) < 3 {
-			continue
-		}
-		mp := strings.TrimSpace(cols[len(cols)-1])
-		if strings.HasPrefix(mp, "/Volumes/") {
-			return mp
-		}
-	}
-	return ""
 }
 
 // chooseObsidianTargetDir escolhe /Applications quando gravável (caso
@@ -132,9 +97,9 @@ func chooseObsidianTargetDir() (string, error) {
 	if canWriteDir("/Applications") {
 		return "/Applications", nil
 	}
-	home, _ := os.UserHomeDir()
-	if home == "" {
-		return "", fmt.Errorf("obsidian: /Applications não é gravável e $HOME está vazio")
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return "", fmt.Errorf("obsidian: /Applications não é gravável e $HOME é inválido")
 	}
 	target := filepath.Join(home, "Applications")
 	if err := os.MkdirAll(target, 0755); err != nil {
@@ -145,50 +110,26 @@ func chooseObsidianTargetDir() (string, error) {
 
 func copyObsidianApp(src, targetDir string) (string, error) {
 	target := filepath.Join(targetDir, "Obsidian.app")
-	os.RemoveAll(target)
-	fmt.Printf("  → obsidian: copiando para %s...\n", target)
-	if out, err := exec.Command("cp", "-R", src, targetDir+string(os.PathSeparator)).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("obsidian: cp: %w\n%s", err, string(out))
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		return "", fmt.Errorf("obsidian: destino indisponível: %s", target)
 	}
-	exec.Command("xattr", "-dr", "com.apple.quarantine", target).Run()
-	return filepath.Join(target, "Contents", "MacOS", "Obsidian"), nil
-}
-
-func latestObsidianMacDMGURL() (string, error) {
-	assets, err := fetchLatestObsidianAssets()
+	stage, err := os.MkdirTemp(targetDir, ".dwyt-obsidian-*")
 	if err != nil {
 		return "", err
 	}
-	var universal, archMatch string
-	for _, a := range assets {
-		n := strings.ToLower(a.Name)
-		if !strings.HasSuffix(n, ".dmg") {
-			continue
-		}
-		if strings.Contains(n, "universal") {
-			universal = a.URL
-		}
-		if matchesMacArch(n) {
-			archMatch = a.URL
-		}
+	defer os.RemoveAll(stage)
+	fmt.Printf("  → obsidian: copiando para %s...\n", target)
+	if out, err := exec.Command("cp", "-R", src, stage).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("obsidian: cp: %w\n%s", err, string(out))
 	}
-	if universal != "" {
-		return universal, nil
+	bundle := filepath.Join(stage, "Obsidian.app")
+	binary := filepath.Join("Contents", "MacOS", "Obsidian")
+	fi, err := os.Lstat(filepath.Join(bundle, binary))
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0111 == 0 {
+		return "", fmt.Errorf("obsidian: invalid app bundle")
 	}
-	if archMatch != "" {
-		return archMatch, nil
+	if err := os.Rename(bundle, target); err != nil {
+		return "", err
 	}
-	return "", fmt.Errorf("nenhum DMG de macOS encontrado no release")
-}
-
-func matchesMacArch(assetName string) bool {
-	switch runtime.GOARCH {
-	case "arm64":
-		return strings.Contains(assetName, "arm64")
-	case "amd64":
-		return strings.Contains(assetName, "x64") ||
-			strings.Contains(assetName, "amd64") ||
-			strings.Contains(assetName, "intel")
-	}
-	return false
+	return filepath.Join(target, binary), nil
 }

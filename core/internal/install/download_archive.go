@@ -10,12 +10,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
+
+const (
+	maxArchiveBytes = 128 << 20
+	maxBinaryBytes  = 512 << 20
+)
+
+var releaseTag = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$`)
 
 // releaseBinary describes a prebuilt binary published as a release archive
 // (tar.gz or zip) alongside a checksums.txt. installReleaseBinary downloads,
@@ -28,35 +38,17 @@ type releaseBinary struct {
 	destPath    string   // where to install the extracted binary
 	innerNames  []string // acceptable basenames of the binary inside the archive
 	isZip       bool
-}
-
-// fetchBytes downloads a URL into memory. HTTPS-only (defense in depth, since
-// these bytes become executables).
-func fetchBytes(url string) ([]byte, error) {
-	if !strings.HasPrefix(strings.ToLower(url), "https://") {
-		return nil, fmt.Errorf("refusing non-HTTPS URL: %s", url)
-	}
-	resp, err := httpClient.Get(url)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("HTTP %d for %s", resp.StatusCode, url)
-	}
-	return io.ReadAll(resp.Body)
+	verify      func(string) error // optional check before publishing a new executable
 }
 
 func installReleaseBinary(rb releaseBinary) error {
-	archive, err := fetchBytes(rb.archiveURL)
+	archive, err := fetchBytes(rb.archiveURL, maxArchiveBytes)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", rb.archiveName, err)
 	}
 
-	// Checksum verification (fail closed): refuse to install an unverified
-	// binary, matching the upstream installers and closing the MITM/supply
-	// chain gap.
-	sums, err := fetchBytes(rb.checksumURL)
+	// Verify the archive against the manifest from the same release.
+	sums, err := fetchBytes(rb.checksumURL, maxMetadataBytes)
 	if err != nil {
 		return fmt.Errorf("download checksums.txt: %w", err)
 	}
@@ -82,7 +74,7 @@ func installReleaseBinary(rb releaseBinary) error {
 	if err := os.MkdirAll(filepath.Dir(rb.destPath), 0755); err != nil {
 		return err
 	}
-	if err := writeExecutableReplacingRunning(rb.destPath, binData); err != nil {
+	if err := writeVerifiedExecutable(rb.destPath, binData, rb.verify); err != nil {
 		return fmt.Errorf("write %s: %w", rb.destPath, err)
 	}
 	return nil
@@ -96,8 +88,31 @@ func installReleaseBinary(rb releaseBinary) error {
 // into place, moving any locked existing binary aside first. On Unix this is a
 // plain atomic replace via rename.
 func writeExecutableReplacingRunning(destPath string, binData []byte) error {
+	return writeVerifiedExecutable(destPath, binData, nil)
+}
+
+func writeVerifiedExecutable(destPath string, binData []byte, verify func(string) error) error {
+	// Replacing a running daemon with identical bytes still unlinks its
+	// inode, breaking worker checks against /proc/<pid>/exe.
+	info, err := os.Lstat(destPath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if info != nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("refusing to replace non-regular file %s", destPath)
+		}
+		executable := runtime.GOOS == "windows" || (info.Mode()&0100 != 0 && info.Mode()&0022 == 0)
+		if executable && info.Size() == int64(len(binData)) && sameExecutableContents(destPath, binData) {
+			if verify != nil {
+				return verify(destPath)
+			}
+			return nil
+		}
+	}
+
 	dir := filepath.Dir(destPath)
-	tmp, err := os.CreateTemp(dir, filepath.Base(destPath)+".new-*")
+	tmp, err := os.CreateTemp(dir, filepath.Base(destPath)+".new-*"+filepath.Ext(destPath))
 	if err != nil {
 		return err
 	}
@@ -117,29 +132,40 @@ func writeExecutableReplacingRunning(destPath string, binData []byte) error {
 	if err := os.Chmod(tmpPath, 0755); err != nil {
 		return err
 	}
+	if verify != nil {
+		if err := verify(tmpPath); err != nil {
+			return err
+		}
+	}
 
 	// Fast path: atomic replace. On Unix this succeeds even if the target is
 	// running; on Windows it succeeds only if the target isn't locked.
-	if err := os.Rename(tmpPath, destPath); err == nil {
-		return nil
+	if err := os.Rename(tmpPath, destPath); err == nil || runtime.GOOS != "windows" || info == nil {
+		return err
 	}
 
 	// Slow path (Windows, target locked): move the running binary aside, then
-	// rename the new one into place. A running .exe can be renamed but not
-	// overwritten. The stale ".old" file is removed on the next install once
-	// the previous process has exited.
-	oldPath := destPath + ".old"
-	_ = os.Remove(oldPath)
+	// rename the new one into place. Never remove a user's .old file.
+	oldPath := tmpPath + ".old"
 	if err := os.Rename(destPath, oldPath); err != nil {
 		return fmt.Errorf("move running binary aside: %w", err)
 	}
 	if err := os.Rename(tmpPath, destPath); err != nil {
-		// Try to restore the original to avoid leaving no binary at all.
-		_ = os.Rename(oldPath, destPath)
-		return err
+		return errors.Join(err, os.Rename(oldPath, destPath))
 	}
 	_ = os.Remove(oldPath) // best effort; may still be locked
 	return nil
+}
+
+func sameExecutableContents(path string, data []byte) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, int64(len(data))+1))
+	return err == nil && n == int64(len(data)) && bytes.Equal(h.Sum(nil), sha256Sum(data))
 }
 
 func sha256Sum(data []byte) []byte {
@@ -152,7 +178,8 @@ func sha256Sum(data []byte) []byte {
 // anonymous REST rate limit. Cross-platform (pure HTTP).
 func latestGitHubTag(repo string) (string, error) {
 	client := &http.Client{
-		Timeout: 15 * time.Second,
+		Transport: httpClient.Transport,
+		Timeout:   15 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse // capture the 3xx instead of following it
 		},
@@ -162,17 +189,16 @@ func latestGitHubTag(repo string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	loc := resp.Header.Get("Location")
-	if loc == "" {
-		return "", fmt.Errorf("no redirect location resolving latest release of %s", repo)
+	switch resp.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+	default:
+		return "", fmt.Errorf("resolving release of %s: HTTP %d", repo, resp.StatusCode)
 	}
-	idx := strings.LastIndex(loc, "/tag/")
-	if idx < 0 {
-		return "", fmt.Errorf("unexpected release URL for %s: %s", repo, loc)
-	}
-	tag := strings.TrimSpace(loc[idx+len("/tag/"):])
-	if tag == "" {
-		return "", fmt.Errorf("empty release tag for %s", repo)
+	loc := strings.TrimPrefix(resp.Header.Get("Location"), "https://github.com")
+	tag, ok := strings.CutPrefix(loc, "/"+repo+"/releases/tag/")
+	if !ok || !releaseTag.MatchString(tag) {
+		return "", fmt.Errorf("unexpected release URL for %s", repo)
 	}
 	return tag, nil
 }
@@ -180,20 +206,24 @@ func latestGitHubTag(repo string) (string, error) {
 // expectedSHA256 finds the hash for asset in a "checksums.txt" body whose lines
 // look like "<hex>  <filename>" (filename may be prefixed with '*').
 func expectedSHA256(checksums []byte, asset string) string {
-	for _, line := range strings.Split(string(checksums), "\n") {
+	var sum string
+	for line := range strings.Lines(string(checksums)) {
 		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		if len(fields) != 2 || !matchesInner(strings.TrimPrefix(fields[1], "*"), []string{asset}) {
 			continue
 		}
-		name := strings.TrimPrefix(fields[len(fields)-1], "*")
-		if name == asset || filepath.Base(name) == asset {
-			return strings.ToLower(fields[0])
+		if sum != "" {
+			return "" // ambiguous manifest
 		}
+		sum = strings.ToLower(fields[0])
 	}
-	return ""
+	return sum
 }
 
 func matchesInner(name string, candidates []string) bool {
+	if !fs.ValidPath(strings.TrimPrefix(name, "./")) || strings.Contains(name, `\`) {
+		return false
+	}
 	base := filepath.Base(name)
 	for _, c := range candidates {
 		if base == c {
@@ -209,14 +239,17 @@ func extractBinaryFromZip(data []byte, innerNames []string) ([]byte, error) {
 		return nil, fmt.Errorf("open zip: %w", err)
 	}
 	for _, f := range zr.File {
-		if f.FileInfo().IsDir() || !matchesInner(f.Name, innerNames) {
+		if !f.Mode().IsRegular() || !matchesInner(f.Name, innerNames) {
 			continue
+		}
+		if f.UncompressedSize64 == 0 || f.UncompressedSize64 > maxBinaryBytes {
+			return nil, fmt.Errorf("invalid zip executable size: %d", f.UncompressedSize64)
 		}
 		rc, err := f.Open()
 		if err != nil {
 			return nil, err
 		}
-		binary, readErr := io.ReadAll(io.LimitReader(rc, 512<<20)) // 512MB cap
+		binary, readErr := readBounded(rc, maxBinaryBytes)
 		if closeErr := rc.Close(); closeErr != nil {
 			if readErr != nil {
 				return nil, errors.Join(readErr, fmt.Errorf("close zip entry %s: %w", f.Name, closeErr))
@@ -239,7 +272,8 @@ func extractBinaryFromTarGz(data []byte, innerNames []string) (binary []byte, re
 		}
 	}()
 
-	tr := tar.NewReader(gzr)
+	expanded := &io.LimitedReader{R: gzr, N: maxBinaryBytes + 1}
+	tr := tar.NewReader(expanded)
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -251,7 +285,21 @@ func extractBinaryFromTarGz(data []byte, innerNames []string) (binary []byte, re
 		if hdr.Typeflag != tar.TypeReg || !matchesInner(hdr.Name, innerNames) {
 			continue
 		}
-		return io.ReadAll(io.LimitReader(tr, 512<<20))
+		if hdr.Size <= 0 || hdr.Size > maxBinaryBytes {
+			return nil, fmt.Errorf("invalid tar executable size: %d", hdr.Size)
+		}
+		binary, err := readBounded(tr, maxBinaryBytes)
+		if err != nil {
+			return nil, err
+		}
+		// gzip checks its trailer only when read to EOF.
+		if _, err := io.Copy(io.Discard, expanded); err != nil {
+			return nil, fmt.Errorf("verify gzip: %w", err)
+		}
+		if expanded.N == 0 {
+			return nil, fmt.Errorf("expanded tar exceeds %d bytes", maxBinaryBytes)
+		}
+		return binary, nil
 	}
 	return nil, fmt.Errorf("binary %v not found in tar.gz archive", innerNames)
 }

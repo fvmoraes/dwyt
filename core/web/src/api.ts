@@ -1,6 +1,6 @@
 import type { StatusPayload } from './types'
 
-const API = 'http://localhost:2737/api'
+const API = '/api'
 
 async function jsonOrThrow(r: Response) {
   const body = await r.json()
@@ -539,6 +539,7 @@ export async function getNetSavings(window = '6h', projectPath?: string): Promis
 // activity spans separated by a 30-minute inactivity gap by default.
 
 export interface SessionModel {
+  provenance?: MetricProvenance
   model: string
   variant?: string
   effort?: string
@@ -550,6 +551,7 @@ export interface SessionModel {
 }
 
 export interface SessionLLM {
+  provenance?: MetricProvenance
   available: boolean
   reason?: string
   requests: number
@@ -564,6 +566,7 @@ export interface SessionLLM {
 }
 
 export interface PreviousSession {
+  provenance?: MetricProvenance
   started_at: string
   last_activity: string
   duration_secs: number
@@ -578,6 +581,7 @@ export interface SessionSummary {
   gap_minutes?: number
   session?: { started_at: string; last_activity: string; duration_secs: number }
   savings?: {
+    provenance?: MetricProvenance
     tokens_saved: number
     without_dwyt_tokens: number
     with_dwyt_tokens: number

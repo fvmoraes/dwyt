@@ -803,7 +803,8 @@ func (s *Store) ActivityTS(projectID string, since time.Time) ([]int64, error) {
 // sums skip events that did not report the field (NULL), so a model that never
 // reported reasoning tokens does not drag an imaginary 0 into the aggregate.
 type ModelUsage struct {
-	Model string
+	Model      string
+	Provenance MetricProvenance
 	// Variant/Effort identify the exact model configuration the requests ran
 	// with; the session view groups on the triple so different efforts stay
 	// distinct rows instead of blurring into one aggregate.
@@ -824,10 +825,9 @@ type ModelUsage struct {
 	LastTS  int64
 }
 
-// TotalTokens is the conversational weight of the model usage: input + output
-// + reasoning, the classes a user recognizes as "the conversation".
+// Cache reads and reasoning are breakdowns of input and output respectively.
 func (m ModelUsage) TotalTokens() int {
-	return m.InputTokens + m.OutputTokens + m.ReasoningTokens
+	return m.InputTokens + m.OutputTokens
 }
 
 // SessionUsage rolls the request ledger up per model+variant+effort inside
@@ -837,19 +837,11 @@ func (s *Store) SessionUsage(projectID string, start, end time.Time) ([]ModelUsa
 		SELECT COALESCE(model, ''),
 		       COALESCE(variant, ''),
 		       COALESCE(effort, ''),
-		       COUNT(*),
-		       COALESCE(SUM(observed), 0),
-		       COALESCE(SUM(input_tokens), 0),
-		       COALESCE(SUM(cached_input_tokens), 0),
-		       COALESCE(SUM(output_tokens), 0),
-		       COALESCE(SUM(reasoning_tokens), 0),
-		       COALESCE(SUM(estimated_cost_usd), 0),
-		       COALESCE(SUM(actual_cost_usd), 0),
-		       MIN(ts), MAX(ts)
+		       observed, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
+		       estimated_cost_usd, actual_cost_usd, ts, metric_provenance
 		FROM llm_request_events
 		WHERE project_id = ? AND ts >= ? AND ts <= ?
-		GROUP BY model, variant, effort
-		ORDER BY MIN(ts)`,
+		ORDER BY ts, model, variant, effort`,
 		projectID, start.Unix(), end.Unix(),
 	)
 	if err != nil {
@@ -858,23 +850,51 @@ func (s *Store) SessionUsage(projectID string, start, end time.Time) ([]ModelUsa
 	defer func() { _ = rows.Close() }()
 
 	var out []ModelUsage
+	type key struct{ model, variant, effort string }
+	groups := make(map[key]int)
+	var sources []metricRollups
 	for rows.Next() {
-		var m ModelUsage
+		var k key
+		var observed int
+		var ts int64
+		var raw string
+		var input, cached, output, reasoning sql.NullInt64
 		var estimated, actual sql.NullFloat64
 		if err := rows.Scan(
-			&m.Model, &m.Variant, &m.Effort, &m.Requests, &m.ObservedRequests,
-			&m.InputTokens, &m.CachedTokens, &m.OutputTokens, &m.ReasoningTokens,
-			&estimated, &actual, &m.FirstTS, &m.LastTS,
+			&k.model, &k.variant, &k.effort, &observed, &input, &cached, &output, &reasoning,
+			&estimated, &actual, &ts, &raw,
 		); err != nil {
 			return nil, err
 		}
-		if estimated.Valid {
-			m.EstimatedCostUSD = estimated.Float64
+		i, ok := groups[k]
+		if !ok {
+			i = len(out)
+			groups[k] = i
+			out = append(out, ModelUsage{Model: k.model, Variant: k.variant, Effort: k.effort, FirstTS: ts})
+			sources = append(sources, metricRollups{})
 		}
-		if actual.Valid {
-			m.ActualCostUSD = actual.Float64
+		m := &out[i]
+		m.Requests++
+		m.ObservedRequests += observed
+		m.LastTS = ts
+		m.EstimatedCostUSD += estimated.Float64
+		m.ActualCostUSD += actual.Float64
+		addNullInt(&m.InputTokens, input)
+		addNullInt(&m.CachedTokens, cached)
+		addNullInt(&m.OutputTokens, output)
+		addNullInt(&m.ReasoningTokens, reasoning)
+		present := map[string]bool{MetricInputTokens: input.Valid, MetricCachedInputTokens: cached.Valid,
+			MetricOutputTokens: output.Valid, MetricReasoningTokens: reasoning.Valid}
+		p := decodeRequestProvenance(raw, observed != 0, present)
+		for metric, known := range present {
+			sources[i].add(metric, known, p.For(metric))
 		}
-		out = append(out, m)
+	}
+	for i := range out {
+		out[i].Provenance = MetricProvenance{}
+		for _, metric := range []string{MetricInputTokens, MetricCachedInputTokens, MetricOutputTokens, MetricReasoningTokens} {
+			out[i].Provenance[metric] = sources[i].value(metric, out[i].Requests)
+		}
 	}
 	return out, rows.Err()
 }

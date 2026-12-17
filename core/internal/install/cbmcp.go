@@ -1,14 +1,15 @@
 package install
 
 import (
+	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
-const cbmcpReleaseBase = "https://github.com/DeusData/codebase-memory-mcp/releases/latest/download"
+const cbmcpRepo = "DeusData/codebase-memory-mcp"
 
 // CBMCP installs the codebase-memory-mcp UI binary into dwytBin by downloading
 // the prebuilt release archive directly in Go (no bash/curl/tar needed), with
@@ -17,30 +18,40 @@ const cbmcpReleaseBase = "https://github.com/DeusData/codebase-memory-mcp/releas
 // standard build is stdio-only. DWYT manages agent config itself, so the
 // upstream "install -y" step is intentionally not run.
 func CBMCP(dwytBin string) error {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		return fmt.Errorf("cbmcp: unsupported architecture %s", runtime.GOARCH)
+	}
 	binName := "codebase-memory-mcp"
 	if runtime.GOOS == "windows" {
 		binName += ".exe"
 	}
 	binPath := filepath.Join(dwytBin, binName)
-	os.MkdirAll(dwytBin, 0755)
-
+	tag, err := latestGitHubTag(cbmcpRepo)
+	if err != nil {
+		return fmt.Errorf("cbmcp: %w", err)
+	}
+	base := "https://github.com/" + cbmcpRepo + "/releases/download/" + tag
 	archive, isZip := cbmcpArchiveName()
 	rb := releaseBinary{
-		archiveURL:  cbmcpReleaseBase + "/" + archive,
-		checksumURL: cbmcpReleaseBase + "/checksums.txt",
+		archiveURL:  base + "/" + archive,
+		checksumURL: base + "/checksums.txt",
 		archiveName: archive,
 		destPath:    binPath,
 		innerNames:  []string{"codebase-memory-mcp", "codebase-memory-mcp.exe"},
 		isZip:       isZip,
+		verify: func(path string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if err := exec.CommandContext(ctx, path, "--version").Run(); err != nil {
+				return fmt.Errorf("binário não executa: %w", err)
+			}
+			return nil
+		},
 	}
 	if err := installReleaseBinary(rb); err != nil {
 		return fmt.Errorf("cbmcp: %w", err)
 	}
 
-	// Verify the installed binary runs.
-	if out, err := exec.Command(binPath, "--version").CombinedOutput(); err != nil {
-		return fmt.Errorf("cbmcp: binário instalado não executa: %w\n%s", err, string(out))
-	}
 	return nil
 }
 
@@ -50,9 +61,6 @@ func CBMCP(dwytBin string) error {
 func cbmcpArchiveName() (string, bool) {
 	goos := runtime.GOOS // linux | darwin | windows
 	arch := runtime.GOARCH
-	if arch != "arm64" {
-		arch = "amd64"
-	}
 	ext := "tar.gz"
 	isZip := false
 	if goos == "windows" {

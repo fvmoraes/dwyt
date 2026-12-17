@@ -5,6 +5,7 @@ export default function LangToggle() {
   return (
     <button
       onClick={toggle}
+      aria-label={lang === 'en' ? 'PT' : 'EN'}
       title={lang === 'en' ? 'Switch to Portuguese' : 'Mudar para Inglês'}
       style={{
         background: 'transparent',

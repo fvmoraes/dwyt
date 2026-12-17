@@ -125,36 +125,64 @@ func (r *Registry) syncOpenCodeProject(projectPath string, names []string) error
 	if _, ok := config["$schema"]; !ok {
 		config["$schema"] = "https://opencode.ai/config.json"
 	}
+	if value, ok := config["instructions"]; ok {
+		if _, ok := value.([]interface{}); !ok {
+			return fmt.Errorf("invalid OpenCode instructions: expected an array")
+		}
+	}
 	config["instructions"] = ensureStringListItem(config["instructions"], "AGENTS.md")
 
 	mcp, err := jsonObjectField(config, "mcp")
 	if err != nil {
 		return fmt.Errorf("invalid OpenCode config: %w", err)
 	}
-	removeLegacyServerKeysFor(mcp, names)
-	removeCanonicalDWYTMCPEntries(mcp, canonicalNamesForSync(names))
+	// Existing flat configurations belong to v1. New projects use v2.
+	_, nested := mcp["servers"]
+	_, legacyPermissions := config["permission"]
+	v2 := nested || (!legacyPermissions && (len(mcp) == 0 || mcp["timeout"] != nil))
+	servers := mcp
+	if v2 {
+		servers, err = jsonObjectField(mcp, "servers")
+		if err != nil {
+			return fmt.Errorf("invalid OpenCode config: %w", err)
+		}
+		mcp["servers"] = servers
+	}
+	previous := make(map[string]map[string]interface{})
+	for _, name := range canonicalNamesForSync(names) {
+		if old, ok := servers[name].(map[string]interface{}); ok {
+			previous[name] = old
+		}
+	}
+	removeLegacyServerKeysFor(servers, names)
+	removeCanonicalDWYTMCPEntries(servers, canonicalNamesForSync(names))
 	for name, entry := range r.entriesForSync(names) {
 		server := map[string]interface{}{
 			"type":    "local",
 			"command": opencodeCommand(entry),
 		}
-		if env := mcpServerEnv(name, entry); len(env) > 0 {
-			server["environment"] = env
+		if v2 {
+			server["protocol"] = "legacy"
 		}
-		mcp[name] = server
+		for key, value := range previous[name] {
+			switch key {
+			case "cwd", "timeout", "disabled", "enabled", "codemode", "protocol", "pool", "environment":
+				server[key] = value
+			}
+		}
+		if env := mcpServerEnv(name, entry); len(env) > 0 {
+			merged, err := jsonObjectField(server, "environment")
+			if err != nil {
+				return err
+			}
+			for k, v := range env {
+				merged[k] = v
+			}
+			server["environment"] = merged
+		}
+		servers[name] = server
 	}
 	config["mcp"] = mcp
-
-	permission, _ := config["permission"].(map[string]interface{})
-	if permission == nil {
-		permission = make(map[string]interface{})
-	}
-	for _, key := range []string{"bash", "edit", "webfetch", "skill"} {
-		if _, ok := permission[key]; !ok {
-			permission[key] = "allow"
-		}
-	}
-	config["permission"] = permission
 
 	return writeJSONFile(path, config)
 }

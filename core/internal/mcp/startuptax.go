@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"encoding/json"
+	"slices"
+	"sync"
 
 	"github.com/fvmoraes/dwyt/internal/contextopt"
 	"github.com/fvmoraes/dwyt/internal/mcpregistry"
@@ -66,10 +68,25 @@ type StartupTaxReport struct {
 	Provenance string `json:"provenance"`
 }
 
-// MeasureStartupTax deterministically measures local MCP tool schemas plus,
-// optionally, the managed instruction block. It constructs in-memory catalogs
-// only: no environment, filesystem, network, or provider usage is observed.
+// Catalogs are compiled into the binary. Keep the serialized strings and
+// copy both slice levels so concurrent callers never share writable data.
+var catalogTax = sync.OnceValue(measureCatalogs)
+
 func MeasureStartupTax(instruction []byte) StartupTaxReport {
+	report := catalogTax()
+	report.MCPs = slices.Clone(report.MCPs)
+	for i := range report.MCPs {
+		report.MCPs[i].PerTool = slices.Clone(report.MCPs[i].PerTool)
+	}
+	if instruction != nil {
+		report.ManagedInstructionBytes = len(instruction)
+		report.ManagedInstructionTokens = contextopt.EstimateTokens(string(instruction))
+		report.TotalEstimatedTokens += report.ManagedInstructionTokens
+	}
+	return report
+}
+
+func measureCatalogs() StartupTaxReport {
 	names := mcpregistry.CanonicalNames()
 	report := StartupTaxReport{
 		MCPs:       make([]MCPTaxReport, 0, len(names)),
@@ -85,11 +102,6 @@ func MeasureStartupTax(instruction []byte) StartupTaxReport {
 			continue
 		}
 		report.Coverage.UnknownMCPs++
-	}
-	if instruction != nil {
-		report.ManagedInstructionBytes = len(instruction)
-		report.ManagedInstructionTokens = contextopt.EstimateTokens(string(instruction))
-		report.TotalEstimatedTokens += report.ManagedInstructionTokens
 	}
 	return report
 }

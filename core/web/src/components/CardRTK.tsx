@@ -1,6 +1,6 @@
 import type { ComponentStatus, ToolDetail, BadgeText, ToolState } from '../types'
 import { CardHeader, ComponentStatusRows, Row, Hr, RepoRow } from './CardParts'
-import { fmtKnown } from '../utils'
+import { scopedMetric } from '../utils'
 
 interface Props {
   indexPath: string
@@ -25,10 +25,12 @@ export default function CardRTK({ indexPath, repoName, t, component, getDetail, 
     <details className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <summary className="card-summary">
         <CardHeader label={t.terminalOptimized} color="var(--sky)" state={state} badgeText={b} />
-        <Row label={t.tokensSavedLabel} value={scoped ? fmtKnown(det.tokens_saved) : '—'} />
+        <div className="metrics">
+          <Row label={t.tokensSavedLabel} value={scopedMetric(det, 'tokens_saved')} />
+          <Row label={t.commands} value={scopedMetric(det, 'total_commands')} />
+        </div>
       </summary>
-      <Row label={t.commands} value={scoped ? String(det.total_commands) : '—'} />
-      <Row label={t.savingsPct} value={scoped && det.pct_saved ? `${det.pct_saved.toFixed(1)}%` : '—'} />
+      <Row label={t.savingsPct} value={scoped && det.without_dwyt_tokens && det.pct_saved != null ? `${det.pct_saved.toFixed(1)}%` : '-'} />
       <Row label={t.uptime} value={fmtUptimeFromDet(det)} />
       <ComponentStatusRows component={component} t={t} />
       <RepoRow projectName={repoName} projectPath={indexPath} label={t.repos} />

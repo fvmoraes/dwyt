@@ -375,7 +375,7 @@ Every token an agent re-reads is money and latency. In a typical session the sam
 
 | Layer | Choice |
 |---|---|
-| Backend | Go 1.25, single static binary (cobra CLI + gin HTTP) |
+| Backend | Go 1.26 (toolchain 1.26.12), single static binary (cobra CLI + gin HTTP) |
 | Storage | SQLite (`modernc.org/sqlite`, pure Go — no CGO) + markdown vaults |
 | Frontend | React + TypeScript + Vite, embedded in the binary at build time |
 | MCP | stdio servers (`dwyt_optimizer`, `dwyt_obsidian`, `dwyt_codebase`) + a transparent/opt-in stdio shim (`dwyt mcp-proxy`) |

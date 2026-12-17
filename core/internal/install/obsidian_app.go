@@ -3,13 +3,10 @@ package install
 import (
 	"context"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/fvmoraes/dwyt/internal/brain"
@@ -43,61 +40,43 @@ func installObsidianLinux() (string, error) {
 		return existing, nil
 	}
 
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return "", fmt.Errorf("obsidian: invalid home directory")
+	}
 	binDir := filepath.Join(home, ".local", "bin")
-	os.MkdirAll(binDir, 0755)
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		return "", err
+	}
 	appImagePath := filepath.Join(binDir, "Obsidian.AppImage")
 
-	url, err := latestObsidianLinuxAppImageURL()
+	asset, err := latestObsidianAsset("linux", runtime.GOARCH)
 	if err != nil {
 		return "", err
 	}
-	if err := downloadObsidianAppImage(url, appImagePath); err != nil {
+	if err := downloadObsidianAppImage(asset, appImagePath); err != nil {
 		return "", err
 	}
 	createObsidianSymlink(binDir, appImagePath)
 	return appImagePath, nil
 }
 
-func latestObsidianLinuxAppImageURL() (string, error) {
-	assets, err := fetchLatestObsidianAssets()
+func downloadObsidianAppImage(asset obsidianAsset, dest string) error {
+	tmp, err := downloadObsidianAsset(asset, filepath.Dir(dest))
 	if err != nil {
-		return "", err
+		return err
 	}
-	for _, a := range assets {
-		name := strings.ToLower(a.Name)
-		if strings.HasSuffix(name, ".appimage") && !strings.Contains(name, "arm") {
-			return a.URL, nil
-		}
+	defer os.Remove(tmp)
+	if err := os.Chmod(tmp, 0755); err != nil {
+		return err
 	}
-	return "", fmt.Errorf("obsidian latest release has no Linux AppImage asset")
-}
-
-func downloadObsidianAppImage(url, dest string) error {
-	resp, err := httpClient.Get(url)
-	if err != nil {
-		return fmt.Errorf("obsidian download failed: %w", err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("obsidian download read failed: %w", err)
-	}
-	// Sanity check: rejeita downloads obviamente truncados (página de erro,
-	// redirect quebrado). AppImages reais ficam acima de 80MB.
-	if len(data) < 10_000_000 {
-		return fmt.Errorf("obsidian download too small (%d bytes)", len(data))
-	}
-	if err := os.WriteFile(dest, data, 0755); err != nil {
-		return fmt.Errorf("obsidian write failed: %w", err)
-	}
-	return nil
+	// Publish atomically without overwriting a file or following a symlink.
+	return os.Link(tmp, dest)
 }
 
 func createObsidianSymlink(binDir, appImagePath string) {
-	symlinkPath := filepath.Join(binDir, "obsidian")
-	os.Remove(symlinkPath)
-	os.Symlink(appImagePath, symlinkPath)
+	// Optional shortcut: an existing command belongs to the user.
+	_ = os.Symlink(appImagePath, filepath.Join(binDir, "obsidian"))
 }
 
 // ── Windows ──────────────────────────────────────────────────────────────────
@@ -131,17 +110,16 @@ func installObsidianWindows() (string, error) {
 // runs it silently (electron-builder NSIS one-click installer honours "/S";
 // older Squirrel builds install per-user regardless of the flag).
 func installObsidianWindowsInstaller() (string, error) {
-	url, err := latestObsidianWindowsInstallerURL()
+	asset, err := latestObsidianAsset("windows", runtime.GOARCH)
 	if err != nil {
 		return "", err
 	}
-	exePath := filepath.Join(os.TempDir(), "Obsidian-dwyt-setup.exe")
-	defer os.Remove(exePath)
-
-	fmt.Printf("  → obsidian: baixando instalador de %s\n", url)
-	if err := downloadObsidianInstaller(url, exePath); err != nil {
+	fmt.Printf("  → obsidian: baixando instalador de %s\n", asset.URL)
+	exePath, err := downloadObsidianAsset(asset, "")
+	if err != nil {
 		return "", err
 	}
+	defer os.Remove(exePath)
 
 	fmt.Println("  → obsidian: executando instalador silencioso…")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -167,53 +145,4 @@ func waitForObsidianBinary(seconds int) (string, bool) {
 		time.Sleep(time.Second)
 	}
 	return "", false
-}
-
-func latestObsidianWindowsInstallerURL() (string, error) {
-	assets, err := fetchLatestObsidianAssets()
-	if err != nil {
-		return "", err
-	}
-	var amd64URL, arm64URL string
-	for _, a := range assets {
-		n := strings.ToLower(a.Name)
-		if !strings.HasSuffix(n, ".exe") || strings.Contains(n, "blockmap") {
-			continue
-		}
-		if strings.Contains(n, "arm64") {
-			arm64URL = a.URL
-		} else {
-			amd64URL = a.URL
-		}
-	}
-	if runtime.GOARCH == "arm64" && arm64URL != "" {
-		return arm64URL, nil
-	}
-	if amd64URL != "" {
-		return amd64URL, nil
-	}
-	if arm64URL != "" {
-		return arm64URL, nil
-	}
-	return "", fmt.Errorf("nenhum instalador .exe de Windows encontrado no release")
-}
-
-func downloadObsidianInstaller(url, dest string) error {
-	resp, err := httpClient.Get(url)
-	if err != nil {
-		return fmt.Errorf("obsidian download: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("obsidian download HTTP %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("obsidian download read: %w", err)
-	}
-	// Sanity check against truncated downloads / error pages.
-	if len(data) < 10_000_000 {
-		return fmt.Errorf("instalador muito pequeno (%d bytes)", len(data))
-	}
-	return os.WriteFile(dest, data, 0755)
 }

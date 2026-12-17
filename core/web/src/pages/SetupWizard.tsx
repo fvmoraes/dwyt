@@ -42,10 +42,10 @@ export default function SetupWizard() {
   const [clientWarning, setClientWarning] = useState(false)
   const [installing,  setInstalling]  = useState(false)
   const [installProgress, setInstallProgress] = useState<Record<string, string>>({})
-  const [expanded,    setExpanded]    = useState<number[]>([0, 1, 2])
   const [ready,       setReady]       = useState(false)
   const [toolSources, setToolSources] = useState<Record<string, ToolSource>>(defaultSources)
   const [saveError, setSaveError] = useState('')
+  const [providers, setProviders] = useState<string[]>([])
 
   useEffect(() => {
     const urlProject = searchParams.get('project')
@@ -57,6 +57,7 @@ export default function SetupWizard() {
       const cwdData = cwdRes.status    === 'fulfilled' ? cwdRes.value    : null
       if (config?.tools?.length) setTools(config.tools)
       if (config?.tool_sources) setToolSources({ ...defaultSources(), ...config.tool_sources })
+      if (Array.isArray(config?.providers)) setProviders(config.providers)
       // AI clients start disabled by default; the user explicitly enables the
       // ones to install. Returning users keep their previously saved selection.
       setIas(config?.ias?.length ? config.ias : (config?.clients || []))
@@ -77,9 +78,6 @@ export default function SetupWizard() {
     return () => clearInterval(timer)
   }, [installing, navigate])
 
-  function toggleSection(idx: number) {
-    setExpanded(prev => prev.includes(idx) ? prev.filter(i => i !== idx) : [...prev, idx])
-  }
   function toggle(list: string[], id: string, setter: (v: string[]) => void) {
     setter(list.includes(id) ? list.filter(x => x !== id) : [...list, id])
   }
@@ -91,7 +89,7 @@ export default function SetupWizard() {
     setSaveError('')
     const selectedTools = tools.includes('obsidian') ? tools : [...tools, 'obsidian']
     try {
-      const config = { tools: selectedTools, ias, providers: [], project_path: projectPath, tool_sources: toolSources }
+      const config = { tools: selectedTools, ias, providers, project_path: projectPath, tool_sources: toolSources }
       await api.saveSetup(config)
       await api.installSetup(config)
       setInstalling(true)
@@ -151,7 +149,7 @@ export default function SetupWizard() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               {/* thin label */}
               <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                {done} / {total} {t.of} {total}
+                {done} / {total}
               </span>
               {/* percentage */}
               <span style={{
@@ -229,7 +227,7 @@ export default function SetupWizard() {
       content: (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <input type="text" value={projectPath} onChange={e => setProjectPath(e.target.value)}
-            placeholder={t.projectPlaceholder} />
+            aria-label={t.project} placeholder={t.projectPlaceholder} />
           <FileBrowser onSelect={setProjectPath} selected={projectPath} initialPath={projectPath} />
         </div>
       ),
@@ -248,6 +246,7 @@ export default function SetupWizard() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginLeft: 8 }}>
                 <span style={{ fontSize: 12, color: 'var(--muted)' }}>{t.toolSource}:</span>
                 {(['dwyt', 'external'] as const).map(mode => <button key={mode} type="button"
+                  aria-pressed={source.mode === mode}
                   onClick={() => setToolSources(prev => ({ ...prev, [tool.id]: { ...prev[tool.id], mode } }))}
                   style={{ fontSize: 12, padding: '2px 7px', color: source.mode === mode ? 'var(--cyan)' : 'var(--muted)', borderColor: source.mode === mode ? 'var(--cyan)' : undefined }}>
                   {mode === 'dwyt' ? t.toolSourceManaged : t.toolSourceExternal}
@@ -255,7 +254,7 @@ export default function SetupWizard() {
               </div>
               {source.mode === 'external' && <input value={source.path || ''}
                 onChange={e => setToolSources(prev => ({ ...prev, [tool.id]: { mode: 'external', path: e.target.value } }))}
-                placeholder={t.toolSourcePath} style={{ marginLeft: 8, fontSize: 12 }} />}
+                aria-label={`${tool.label}: ${t.toolSourcePath}`} placeholder={t.toolSourcePath} style={{ marginLeft: 8, fontSize: 12 }} />}
             </div>
           })}
         </div>
@@ -277,11 +276,11 @@ export default function SetupWizard() {
   ]
 
   return (
-    <div className="setup-page" style={{ minHeight: '100vh', padding: '10px 14px', margin: '0 auto' }}>
+    <main className="setup-page">
 
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <Logo size={22} showText />
+        <h1><Logo size={24} /> Setup</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <button className="primary" style={{ fontSize: 13, padding: '4px 10px' }}
             onClick={handleSave} disabled={saving || !projectPath}>
@@ -310,25 +309,17 @@ export default function SetupWizard() {
       {saveError && <div role="alert" style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 6, fontSize: 13, color: 'var(--danger)', border: '1px solid var(--danger)' }}>{saveError}</div>}
 
       {/* Accordion */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-        {sections.map((section, idx) => {
-          const isOpen = expanded.includes(idx)
-          return (
-            <div key={idx}>
-              <div className="accordion-header" onClick={() => toggleSection(idx)}>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{section.title}</div>
-                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{section.subtitle}</div>
-                </div>
-                <span style={{ color: 'var(--muted)', fontSize: 13 }}>{isOpen ? '▾' : '▸'}</span>
-              </div>
-              <div className={`accordion-body ${isOpen ? 'expanded' : 'collapsed'}`}>
-                <div style={{ padding: '8px 10px 6px' }}>{section.content}</div>
-              </div>
-            </div>
-          )
-        })}
+      <div className="setup-sections">
+        {sections.map((section, idx) => (
+          <details key={idx} className="card">
+            <summary><span className="step-index">0{idx + 1}</span>
+              <strong>{section.title}</strong><span className="card-chevron" />
+              <small title={section.subtitle}>{section.subtitle}</small>
+            </summary>
+            {section.content}
+          </details>
+        ))}
       </div>
-    </div>
+    </main>
   )
 }

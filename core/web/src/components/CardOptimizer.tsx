@@ -14,6 +14,7 @@ interface Props {
   t: Record<string, string>
   badge: (s: ToolState) => BadgeText
   window: string
+  reload: number
   projectPath?: string
 }
 
@@ -30,8 +31,9 @@ interface Props {
 //
 // The card collapses like the dashboard Diagnostics section; the header keeps
 // the identity, the status badge and the avoided-tokens savings visible.
-export default function CardOptimizer({ t, badge, window: windowName, projectPath }: Props) {
-  const [payload, setPayload] = useState<TelemetryPayload | null>(null)
+export default function CardOptimizer({ t, badge, window: windowName, projectPath, reload }: Props) {
+  const [result, setResult] = useState<{window: string; project?: string; payload: TelemetryPayload} | null>(null)
+  const payload = result?.window === windowName && result.project === projectPath ? result.payload : null
   const [report, setReport] = useState<HousekeeperReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -42,7 +44,7 @@ export default function CardOptimizer({ t, badge, window: windowName, projectPat
       try {
         const data = await getTelemetrySummary(windowName, projectPath)
         if (!cancelled) {
-          setPayload(data)
+          setResult({ window: windowName, project: projectPath, payload: data })
           setError('')
         }
       } catch (e) {
@@ -50,12 +52,12 @@ export default function CardOptimizer({ t, badge, window: windowName, projectPat
       }
     }
     load()
-    const timer = setInterval(load, 10000)
+    const timer = reload > 0 ? setInterval(load, reload * 1000) : undefined
     return () => {
       cancelled = true
       clearInterval(timer)
     }
-  }, [windowName, projectPath])
+  }, [windowName, projectPath, reload])
 
   const summary = payload?.summary
   const brain = payload?.brain
@@ -87,10 +89,12 @@ export default function CardOptimizer({ t, badge, window: windowName, projectPat
     <details className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <summary className="card-summary">
         <CardHeader label={t.optimizerTitle} color="var(--accent)" state={state} badgeText={b} />
-        <Row label={t.optimizerAvoidedTokens} value={avoidedTokens(summary)} />
+        <div className="metrics">
+          <Row label={t.optimizerAvoidedTokens} value={avoidedTokens(summary)} />
+          <Row label={t.optimizerContextReduction} value={pct(summary?.context_reduction_pct)} />
+        </div>
       </summary>
 
-      <Row label={t.optimizerContextReduction} value={pct(summary?.context_reduction_pct)} />
       <Row label={t.optimizerCacheHit} value={pct(summary?.cache_hit_pct)} />
       <Row
         label={t.optimizerCacheControl}

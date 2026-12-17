@@ -8,6 +8,7 @@ interface Props {
   t: Record<string, string>
   badge: (s: ToolState) => BadgeText
   projectPath?: string
+  reload: number
 }
 
 // The current-session card: what this sitting saved and how the observed LLM
@@ -17,26 +18,27 @@ interface Props {
 // Honesty rules are the dashboard's own: a figure the backend could not measure
 // renders as "—", never as 0. Usage numbers are observed only (providers report
 // them); savings inside the session come from the activity ledger.
-export default function CardSession({ t, badge, projectPath }: Props) {
-  const [session, setSession] = useState<SessionSummary | null>(null)
+export default function CardSession({ t, badge, projectPath, reload }: Props) {
+  const [result, setResult] = useState<{project?: string; data: SessionSummary} | null>(null)
+  const session = result && result.project === projectPath ? result.data : null
 
   useEffect(() => {
     let cancelled = false
     const load = async () => {
       try {
         const data = await getSessionSummary(projectPath)
-        if (!cancelled) setSession(data)
+        if (!cancelled) setResult({ project: projectPath, data })
       } catch {
         /* transient — keep the last good view */
       }
     }
     load()
-    const timer = setInterval(load, 10000)
+    const timer = reload > 0 ? setInterval(load, reload * 1000) : undefined
     return () => {
       cancelled = true
       clearInterval(timer)
     }
-  }, [projectPath])
+  }, [projectPath, reload])
 
   const state: ToolState = session?.available ? 'active' : 'inactive'
   const b = badge(state)
@@ -48,7 +50,7 @@ export default function CardSession({ t, badge, projectPath }: Props) {
   // the tokens/s row alive when no agent has reported provider usage yet —
   // always labelled "(est.)" so it is never mistaken for an observation.
   const estTps =
-    session?.available && savings && session.session && session.session.duration_secs > 0 && (savings.without_dwyt_tokens ?? 0) > 0
+    session?.available && savings?.provenance && savings.provenance.without_dwyt_tokens !== 'unsupported' && session.session && session.session.duration_secs > 0 && (savings.without_dwyt_tokens ?? 0) > 0
       ? savings.without_dwyt_tokens / session.session.duration_secs
       : null
 
@@ -56,7 +58,10 @@ export default function CardSession({ t, badge, projectPath }: Props) {
     <details className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <summary className="card-summary">
         <CardHeader label={t.sessionTitle} color="var(--yellow)" state={state} badgeText={b} />
-        <Row label={t.sessionSaved} value={fmtKnown(savings?.tokens_saved)} />
+        <div className="metrics">
+          <Row label={t.sessionSaved} value={metric(savings?.tokens_saved, savings?.provenance?.tokens_saved)} />
+          <Row label={t.sessionMcpCalls} value={fmtKnown(session?.mcp?.calls)} />
+        </div>
       </summary>
       {!session?.available ? (
         <div style={{ fontSize: 11, color: 'var(--muted)', fontStyle: 'italic' }}>
@@ -72,13 +77,12 @@ export default function CardSession({ t, badge, projectPath }: Props) {
             label={t.sessionDuration}
             value={session.session ? fmtDuration(session.session.duration_secs) : '\u2014'}
           />
-          <Row label={t.sessionMcpCalls} value={fmtKnown(session.mcp?.calls)} />
           <Hr />
           <Row
             label={t.sessionTps}
             value={
               llm?.tokens_per_sec != null
-                ? llm.tokens_per_sec.toFixed(1)
+                ? metric(llm.tokens_per_sec, llm.provenance?.tokens_per_sec, 1)
                 : estTps
                   ? `~${estTps.toFixed(1)} (est.)`
                   : '\u2014'
@@ -103,7 +107,7 @@ export default function CardSession({ t, badge, projectPath }: Props) {
                     {m.effort ? ` · ${m.effort}` : ''}
                   </span>
                   <span style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--muted)', flexShrink: 0 }}>
-                    {fmtKnown(m.tokens_total)}
+                     {metric(m.tokens_total, m.provenance?.tokens_total)}
                     {m.share_pct > 0 ? ` \u00B7 ${m.share_pct.toFixed(0)}%` : ''}
                     {m.tokens_per_sec > 0 ? ` \u00B7 ${m.tokens_per_sec.toFixed(1)} t/s` : ''}
                   </span>
@@ -127,7 +131,7 @@ export default function CardSession({ t, badge, projectPath }: Props) {
                     {fmtWhen(s.started_at)}{' \u00B7 '}{fmtDuration(s.duration_secs)}
                   </span>
                   <span style={{ fontSize: 11, fontFamily: 'monospace', color: s.tokens_saved > 0 ? 'var(--yellow)' : 'var(--muted)' }}>
-                    {s.tokens_saved > 0 ? `\u2193 ${fmtKnown(s.tokens_saved)}` : '\u2014'}
+                    {metric(s.tokens_saved, s.provenance?.tokens_saved)}
                   </span>
                 </div>
               ))}
@@ -137,6 +141,11 @@ export default function CardSession({ t, badge, projectPath }: Props) {
       )}
     </details>
   )
+}
+
+function metric(value: number | undefined, source?: string, precision?: number): string {
+  if (value == null || !source || source === 'unsupported') return '-'
+  return (source === 'observed' ? '' : '~') + (precision === undefined ? fmtKnown(value) : value.toFixed(precision))
 }
 
 function fmtDuration(secs: number | undefined): string {

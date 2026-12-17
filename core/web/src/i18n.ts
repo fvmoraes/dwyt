@@ -4,6 +4,7 @@ export type Lang = 'en' | 'pt'
 
 export const T = {
   en: {
+    graphNodes: 'Graph nodes', noteType: 'Note type', diagnostics: 'Diagnostics', gross: 'Gross savings', net: 'Estimated net', coverage: 'Catalog coverage',
     // Header
     auto: 'Auto', refresh: '↺ Refresh', logs: 'Logs', hideLogs: 'Hide Logs', setup: '← Setup',
     // Totals banner
@@ -169,6 +170,7 @@ export const T = {
     optimizerEstimatedHint: 'DWYT estimate from the local pricing catalog. Not a billing figure.',
   },
   pt: {
+    graphNodes: 'Nós do grafo', noteType: 'Tipo de nota', diagnostics: 'Diagnóstico', gross: 'Economia bruta', net: 'Saldo estimado', coverage: 'Cobertura de catálogos',
     auto: 'Auto', refresh: '↺ Atualizar', logs: 'Logs', hideLogs: 'Esconder Logs', setup: '← Setup',
     withoutDwyt: 'Sem DWYT', withDwyt: 'Com DWYT', totalSavings: 'Economia Total',
     wouldBeSpent: 'tokens seriam gastos', tokensSpent: 'tokens gastos', tokensSaved: 'tokens economizados',

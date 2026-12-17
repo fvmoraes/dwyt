@@ -64,7 +64,7 @@ export default function VaultMigrationCard({ t }: Props) {
   const pending = report.unidentifiable
 
   return (
-    <div
+    <details
       data-testid="vault-migration-card"
       data-migrated={migrated}
       data-pending={pending}
@@ -75,7 +75,7 @@ export default function VaultMigrationCard({ t }: Props) {
         padding: '6px 10px',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+      <summary>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: hasPending ? 'var(--yellow)' : 'var(--green)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
             {t.vaultMigrationTitle}
@@ -87,6 +87,7 @@ export default function VaultMigrationCard({ t }: Props) {
             <div style={{ fontSize: 12, color: 'var(--yellow)' }}>{format(t.vaultMigrationPending, pending)}</div>
           )}
         </div>
+      </summary>
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
           {pending > 0 && (
             <Button
@@ -104,8 +105,6 @@ export default function VaultMigrationCard({ t }: Props) {
             onClick={runMigration}
           />
         </div>
-      </div>
-
       {error && (
         <div role="alert" data-testid="vault-migration-error" style={{ fontSize: 11, color: 'var(--red)', marginTop: 4 }}>
           {error}
@@ -141,6 +140,6 @@ export default function VaultMigrationCard({ t }: Props) {
           </div>
         </div>
       )}
-    </div>
+    </details>
   )
 }

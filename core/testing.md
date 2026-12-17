@@ -56,7 +56,9 @@ go test ./internal/server -v -tags=integration
 
 ### 3. E2E tests
 
-The complete system, end to end.
+Linux and macOS: the integration test builds an isolated binary with temporary
+loopback ports, HOME, DWYT_HOME, PATH and projects. It stops only its own child
+processes. No external installer, browser or running dashboard is required.
 
 **Run:**
 ```bash
@@ -70,7 +72,8 @@ cd core
 - Project switching
 - Brain isolation between projects
 - State persistence across restarts
-- All API endpoints
+- Health, state, setup, projects and metrics endpoints
+- Reinstallation, CRLF `.gitignore` stability and MCP stdio retrieval
 
 ---
 
