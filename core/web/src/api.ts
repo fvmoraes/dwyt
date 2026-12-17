@@ -556,6 +556,38 @@ export async function getTimeseries(window = '6h', projectPath?: string): Promis
   return parseJSON(r) as Promise<Timeseries>
 }
 
+// ── Native Memory Engine (Phase A) ──────────────────────────────────────────
+export interface MemoryEngineStats {
+  total: number
+  by_state: Record<string, number>
+  by_category: Record<string, number>
+  captures_auto: number
+  queries_lexical: number
+  queries_semantic: number
+  handoffs: number
+  consolidations: number
+  duplicates_found: number
+  retrieve_p50_ms: number
+  spool_pending: number
+  messages_open: number
+  storage_bytes: number
+  semantic_enabled: boolean
+  embed_model: string
+  dreaming: string
+  graph_edges: number
+}
+
+export interface MemoryStatsPayload {
+  available: boolean
+  reason?: string
+  stats?: MemoryEngineStats
+}
+
+export async function getMemoryStats(): Promise<MemoryStatsPayload> {
+  const r = await fetch(`${API}/memory/stats`)
+  return parseJSON(r) as Promise<MemoryStatsPayload>
+}
+
 // ── Session summary ──────────────────────────────────────────────────────────
 // The per-sitting view: what this project's current activity session saved and
 // how the observed LLM conversation flowed (tokens/s, models). Sessions are

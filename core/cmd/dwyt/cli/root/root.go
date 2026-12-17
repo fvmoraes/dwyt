@@ -85,6 +85,7 @@ func init() {
 	Cmd.AddCommand(uninstallCmd)
 	Cmd.AddCommand(daemonCmd)
 	Cmd.AddCommand(syncCmd)
+	Cmd.AddCommand(memoryCmd)
 }
 
 func runDefault(projectPath string) error {

@@ -1,7 +1,8 @@
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import type { ComponentStatus, ToolDetail, MCPRegistry, BadgeText, ToolState } from '../types'
 import { CardHeader, CardPeek, Metric, HealthTiles, Hr, RepoRow, Row, Strip, TechDetails } from './CardParts'
 import { metricText, fmtKnown } from '../utils'
+import { getMemoryStats, type MemoryEngineStats } from '../api'
 import Button from './Button'
 import MCPFeedbackBanner from './MCPFeedbackBanner'
 
@@ -66,13 +67,34 @@ export default function CardObsidian(props: Props) {
   const stale = num(obsidianStats?.stale_notes)
   const expiring = num(obsidianStats?.expiring_within_24h)
   const unmanaged = num(obsidianStats?.unmanaged_notes)
-  // The vault card keeps search/create out of the way until they hold text:
-  // the open flags are derived during render (no effect sync needed) and the
-  // user can still close them manually afterwards.
   const [searchClosed, setSearchClosed] = useState(false)
   const [createClosed, setCreateClosed] = useState(false)
   const searchOpen = searchClosed ? false : !!searchQuery
   const createOpen = createClosed ? false : !!saveContent
+
+  // Native Memory Engine counters (real, from the index tables). Absent values
+  // render "-", and the level flags come from the engine, never invented.
+  const [mi, setMi] = useState<MemoryEngineStats | null>(null)
+  const [miAvailable, setMiAvailable] = useState(true)
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const payload = await getMemoryStats()
+        if (cancelled) return
+        setMiAvailable(payload.available)
+        setMi(payload.stats ?? null)
+      } catch {
+        if (!cancelled) setMiAvailable(false)
+      }
+    }
+    load()
+    const timer = setInterval(load, 10000)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [])
+
+  const stat = (v: number | undefined) => (typeof v === 'number' ? String(v) : '-')
+  const stateCount = (s: string) => (mi?.by_state && typeof mi.by_state[s] === 'number' ? String(mi.by_state[s]) : '-')
 
   return (
     <details className="card">
@@ -91,7 +113,7 @@ export default function CardObsidian(props: Props) {
         <div className="mi-row">
           <span className="mi-icon" aria-hidden="true">⬡</span>
           <span className="mi-info"><strong>{t.miDeterministic}</strong><small>{t.miDeterministicSub}</small></span>
-          <span className="mi-value num">{canonical != null ? fmtKnown(canonical) : '-'}</span>
+          <span className="mi-value num">{mi ? stat(mi.total) : canonical != null ? fmtKnown(canonical) : '-'}</span>
         </div>
         <div className="mi-row">
           <span className="mi-icon" aria-hidden="true">◷</span>
@@ -104,12 +126,27 @@ export default function CardObsidian(props: Props) {
           <span className="mi-value num">{retrievals !== '-' ? retrievals : '-'}</span>
         </div>
         <div className="mi-stats">
+          <Row label={t.miActiveLabel} value={stateCount('active')} />
+          <Row label={t.miArchivedLabel} value={stateCount('archived')} />
+          <Row label={t.miConflictingLabel} value={stateCount('conflicting')} />
+          <Row label={t.miCapturesLabel} value={mi ? stat(mi.captures_auto) : '-'} />
+          <Row label={t.miQueriesLabel} value={mi ? `${stat(mi.queries_lexical)} / ${stat(mi.queries_semantic)}` : '-'} title={t.miQueriesHint} />
+          <Row label={t.miHandoffsLabel} value={mi ? stat(mi.handoffs) : '-'} />
+          <Row label={t.miConsolidationsLabel} value={mi ? stat(mi.consolidations) : '-'} />
+          <Row label={t.miDuplicatesLabel} value={mi ? stat(mi.duplicates_found) : '-'} />
+          <Row label={t.miLatencyLabel} value={mi && mi.retrieve_p50_ms > 0 ? `${mi.retrieve_p50_ms.toFixed(1)} ms` : '-'} />
+          <Row label={t.miEmbeddingsLabel} value={mi ? (mi.semantic_enabled ? `on · ${mi.embed_model}` : 'off') : '-'} />
+          <Row label={t.miDreamingLabel} value={mi ? mi.dreaming : '-'} />
+          <Row label={t.miGraphLabel} value={mi ? stat(mi.graph_edges) : '-'} />
           <Row label={t.vaultBytesLabel} value={bytes != null ? fmtKnown(bytes) : '-'} />
           <Row label={t.lastUpdatedLabel} value={det?.last_updated ? new Date(det.last_updated).toLocaleString() : '-'} />
           <Row label={t.staleNotesLabel} value={stale != null ? String(stale) : '-'} />
           <Row label={t.expiringSoonLabel} value={expiring != null ? String(expiring) : '-'} />
           <Row label={t.unmanagedNotesLabel} value={unmanaged != null ? String(unmanaged) : '-'} />
         </div>
+        {!miAvailable && (
+          <div style={{ marginTop: 8 }}><Strip kind="info">{t.miEngineUnavailable}</Strip></div>
+        )}
         {configureFeedback && <div style={{ marginTop: 8 }}><MCPFeedbackBanner feedback={configureFeedback} name="obsidian" onDismiss={onDismissFeedback} /></div>}
         {state === 'not_installed' && <div style={{ marginTop: 8 }}><Strip kind="info">{t.notInstalled}</Strip></div>}
         <Hr />

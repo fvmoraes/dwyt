@@ -300,7 +300,9 @@ func (ds *DashboardServer) toolDetails(projectPath, window string) map[string]*T
 	// Recording is idempotent (only positive growth since the last poll).
 	if ds.Store != nil && projectPath != "" {
 		ds.recordSavingsSnapshot(projectPath, details)
-
+		// Memory engine maintenance rides the same poll cadence (A.08/A.04):
+		// incremental sync + spool drain + hourly decay, all bounded.
+		go ds.runMemoryMaintenance()
 	}
 	if since, ok := savingsWindowCutoff(window); ok {
 		ds.applySavingsWindow(projectPath, details, since)

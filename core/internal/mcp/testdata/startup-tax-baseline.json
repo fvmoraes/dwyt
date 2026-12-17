@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "schema_gate_estimated_tokens": 3831,
+  "schema_gate_estimated_tokens": 4180,
   "mcps": [
     {
       "name": "dwyt_optimizer",
@@ -19,13 +19,13 @@
     {
       "name": "dwyt_obsidian",
       "availability": "measured",
-      "tools": 9,
-      "tools_list_result_bytes": 5061,
-      "estimated_tokens": 1266
+      "tools": 12,
+      "tools_list_result_bytes": 6474,
+      "estimated_tokens": 1619
     }
   ],
   "managed_instruction": {
-    "bytes": 2576,
-    "estimated_tokens": 644
+    "bytes": 2805,
+    "estimated_tokens": 702
   }
 }

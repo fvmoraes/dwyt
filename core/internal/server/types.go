@@ -11,6 +11,7 @@ import (
 	"github.com/fvmoraes/dwyt/internal/db"
 	"github.com/fvmoraes/dwyt/internal/dwytconfig"
 	"github.com/fvmoraes/dwyt/internal/housekeeper"
+	"github.com/fvmoraes/dwyt/internal/memory"
 	"github.com/fvmoraes/dwyt/internal/optimizer"
 	"github.com/fvmoraes/dwyt/internal/procman"
 	"github.com/fvmoraes/dwyt/internal/state"
@@ -78,6 +79,15 @@ type DashboardServer struct {
 	// Housekeeper enforces Brain retention: the 100-session limit, TTLs, stale
 	// detection and raw pruning, always promoting reusable knowledge first.
 	Housekeeper *housekeeper.Housekeeper
+	// Memory is the Native Memory Engine (Phase A). Constructed lazily so the
+	// critical boot path never pays for it; nil when SQLite is unavailable.
+	Memory *memory.Engine
+	// memoryOnce guards the lazy construction per server instance.
+	memoryOnce sync.Once
+	// memoryMaintMu serializes the periodic maintenance pass and the decay
+	// throttle keeps the hourly cadence honest across concurrent polls.
+	memoryMaintMu   sync.Mutex
+	memoryLastDecay int64
 	// SvcCtl is the service reconciler: the single watchdog that adopts
 	// healthy instances, publishes lifecycle states and recovers dead
 	// auto-start services with bounded backoff.

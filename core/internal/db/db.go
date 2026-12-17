@@ -153,11 +153,19 @@ func (s *Store) GetActiveProject(id string) (*Project, error) {
 	return s.getProject(id, true)
 }
 
+// GetProjectByID resolves a registered project by its stable hash. Used by
+// subsystems (the memory engine) that index data keyed by hash and need the
+// on-disk project path back.
+func (s *Store) GetProjectByID(id string) (*Project, error) {
+	return s.getProject(id, true)
+}
+
 func (s *Store) getProject(id string, activeOnly bool) (*Project, error) {
 	p := &Project{}
 	var indexedAt sql.NullString
 	var createdAt, lastOpen string
-	query := `SELECT id, path, name, created_at, last_open, indexed_at, nodes, edges FROM projects WHERE id = ?`
+	query := `SELECT id, path, name, created_at, last_open, indexed_at,
+		COALESCE(nodes, 0), COALESCE(edges, 0) FROM projects WHERE id = ?`
 	if activeOnly {
 		query += ` AND removed = 0`
 	}
