@@ -106,11 +106,12 @@ export default function SetupWizard() {
     if (s === 'ok' || s.startsWith('external:')) return '✓'
     if (s.startsWith('skipped')) return '—'
     if (s.startsWith('error'))  return '✕'
+    if (s.startsWith('warning')) return '!'
     return '⏳'
   }
 
   function isDoneStatus(s: string): boolean {
-    return s === 'ok' || s.startsWith('external:') || s.startsWith('error') || s.startsWith('skipped')
+    return s === 'ok' || s.startsWith('external:') || s.startsWith('error') || s.startsWith('skipped') || s.startsWith('warning')
   }
 
   function calcProgress(progress: Record<string, string>): number {

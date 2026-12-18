@@ -75,6 +75,53 @@ func TestObsidianAssetSelection(t *testing.T) {
 	}
 }
 
+func TestObsidianInstallerReportsFailuresAndWaits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell fake installer")
+	}
+	dir := t.TempDir()
+	fake := func(body string) string {
+		path := filepath.Join(dir, "setup.exe")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if err := runObsidianInstaller(fake(`[ "$1" = "/S" ] && exit 1; exit 0`)); err != nil {
+		t.Fatalf("installer that only runs in normal mode must succeed: %v", err)
+	}
+	err := runObsidianInstaller(fake(`echo 'blocked by policy' >&2; exit 2`))
+	if err == nil || !strings.Contains(err.Error(), "blocked by policy") || !strings.Contains(err.Error(), "exit status 2") {
+		t.Fatalf("installer failures were discarded: %v", err)
+	}
+
+	calls := 0
+	find := func() (string, bool) {
+		calls++
+		return "/found/Obsidian.exe", calls >= 3
+	}
+	if loc, ok := waitForObsidianBinary(5, find); !ok || loc != "/found/Obsidian.exe" || calls != 3 {
+		t.Fatalf("wait gave %q %v after %d calls", loc, ok, calls)
+	}
+	if _, ok := waitForObsidianBinary(2, func() (string, bool) { return "", false }); ok {
+		t.Fatal("wait reported success without a binary")
+	}
+	if obsidianInstallWaitSeconds < 60 {
+		t.Fatalf("post-install wait is %ds; Electron installers unpack asynchronously", obsidianInstallWaitSeconds)
+	}
+}
+
+func TestObsidianAssetDownloadUsesLongBudget(t *testing.T) {
+	mockInstallHTTP(t, func(*http.Request) *http.Response { return installResponse("") })
+	client := obsidianDownloadClient()
+	if client.Timeout != obsidianDownloadTimeout {
+		t.Fatalf("asset client timeout = %v, want the %s budget", client.Timeout, obsidianDownloadTimeout)
+	}
+	if client == httpClient {
+		t.Fatal("asset client must be a copy that carries the intercepted transport")
+	}
+}
+
 func TestObsidianFailedDownloadLeavesExistingTempFiles(t *testing.T) {
 	dir := t.TempDir()
 	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {

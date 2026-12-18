@@ -3,13 +3,28 @@ package install
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
 const cbmcpRepo = "DeusData/codebase-memory-mcp"
+
+// CodebaseBinaryPath is where DWYT manages the codebase-memory-mcp executable.
+func CodebaseBinaryPath(dwytBin string) string {
+	return filepath.Join(dwytBin, codebaseBinaryName())
+}
+
+func codebaseBinaryName() string {
+	binName := "codebase-memory-mcp"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	return binName
+}
 
 // CBMCP installs the codebase-memory-mcp UI binary into dwytBin by downloading
 // the prebuilt release archive directly in Go (no bash/curl/tar needed), with
@@ -21,11 +36,7 @@ func CBMCP(dwytBin string) error {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return fmt.Errorf("cbmcp: unsupported architecture %s", runtime.GOARCH)
 	}
-	binName := "codebase-memory-mcp"
-	if runtime.GOOS == "windows" {
-		binName += ".exe"
-	}
-	binPath := filepath.Join(dwytBin, binName)
+	binPath := CodebaseBinaryPath(dwytBin)
 	tag, err := latestGitHubTag(cbmcpRepo)
 	if err != nil {
 		return fmt.Errorf("cbmcp: %w", err)
@@ -48,11 +59,41 @@ func CBMCP(dwytBin string) error {
 			return nil
 		},
 	}
-	if err := installReleaseBinary(rb); err != nil {
+	if err := installReleaseBinary(rb, func() error {
+		return RetireCodebaseSessions(binPath)
+	}); err != nil {
 		return fmt.Errorf("cbmcp: %w", err)
 	}
 
 	return nil
+}
+
+// CodebaseActivationWarning reports why the installed codebase-memory-mcp
+// cannot serve yet. The tool refuses work while processes from another build
+// or cache root are active — correct safety behaviour, but it means replacing
+// the binary while agent sessions still run the previous build leaves every
+// new call failing. The installer must say so instead of reporting a clean
+// "ok". cacheDir must be the same CBM_CACHE_DIR the agent configurations use.
+func CodebaseActivationWarning(binPath, cacheDir string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	env := append(os.Environ(), "CBM_CACHE_DIR="+cacheDir)
+	version, err := exec.CommandContext(ctx, binPath, "--version").CombinedOutput()
+	if err != nil {
+		return "" // not runnable here; the installer's own verification reports that
+	}
+	probe := exec.CommandContext(ctx, binPath, "cli", "list_projects")
+	probe.Env = env
+	out, err := probe.CombinedOutput()
+	if err == nil {
+		return ""
+	}
+	detail := strings.TrimSpace(string(out))
+	if runes, max := []rune(detail), 600; len(runes) > max {
+		detail = string(runes[:max]) + "…"
+	}
+	return fmt.Sprintf("codebase-memory-mcp %s instalado, mas ainda não pode iniciar: %s Feche e reabra as sessões de agentes que usam a build anterior e reinicie os serviços do DWYT.",
+		strings.TrimSpace(string(version)), detail)
 }
 
 // cbmcpArchiveName builds the release archive name for the current platform,

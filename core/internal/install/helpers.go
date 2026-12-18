@@ -36,6 +36,10 @@ var httpClient = &http.Client{
 // openDownload returns a successful response. Callers must bound the actual
 // bytes read as well: Content-Length may be absent.
 func openDownload(rawURL string, limit int64) (*http.Response, error) {
+	return openDownloadWith(rawURL, limit, httpClient)
+}
+
+func openDownloadWith(rawURL string, limit int64, client *http.Client) (*http.Response, error) {
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
@@ -49,7 +53,7 @@ func openDownload(rawURL string, limit int64) (*http.Response, error) {
 		return nil, fmt.Errorf("untrusted installer host %q", req.URL.Host)
 	}
 	req.Header.Set("User-Agent", "dwyt-installer")
-	resp, err := httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

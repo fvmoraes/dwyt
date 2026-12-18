@@ -91,6 +91,8 @@ func (ds *DashboardServer) runInstall(config Config, headroomSkipped bool) {
 		switch {
 		case strings.HasPrefix(s, "error"):
 			log.Error("install step failed", log.Fields{"tool": tool, "status": s})
+		case strings.HasPrefix(s, "warning"):
+			log.Warn("install step needs attention", log.Fields{"tool": tool, "status": s})
 		case strings.HasPrefix(s, "skipped"):
 			log.Info("install step skipped", log.Fields{"tool": tool, "status": s})
 		}
@@ -140,6 +142,15 @@ func (ds *DashboardServer) installTools(config Config, headroomSkipped bool, set
 		switch t {
 		case "cbmcp":
 			err = install.CBMCP(ds.DwytBin)
+			if err == nil {
+				// A replaced binary cannot coordinate with agent sessions that
+				// still run the previous build; report that instead of "ok".
+				if w := install.CodebaseActivationWarning(install.CodebaseBinaryPath(ds.DwytBin),
+					filepath.Join(ds.DwytHome, "codebase")); w != "" {
+					setStatus(t, "warning: "+w)
+					continue
+				}
+			}
 		case "rtk":
 			err = install.RTK(ds.DwytBin)
 		case "headroom":

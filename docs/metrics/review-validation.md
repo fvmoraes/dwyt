@@ -28,7 +28,7 @@ the incremental changes below, not completion of all 15 product phases or all
   existing managed workflow. The generated instruction block was not changed,
   avoiding a gratuitous prefix/cache change.
 
-## Fresh validation
+## Validation of the reviewed branch head `0d1125d`
 
 All commands ran from `core/` unless noted:
 
@@ -75,3 +75,55 @@ of savings or retrieval quality.
 
 No release, deployment, official version change, or cleanup of user vaults is
 part of this change.
+
+## PR #31 integration with `main`
+
+The branch now incorporates `main` at `5a064d0` (PR #30). The conflict in
+`core/internal/integrate/gitignore.go` was reconciled rather than choosing one
+file wholesale:
+
+- The upstream CRLF regression test is retained. Legacy LF managed blocks are
+  normalized when user-owned lines consistently use CRLF.
+- User content and BOM bytes remain untouched. Ambiguous mixed-ending files
+  retain the managed block's existing style.
+- Added cases verify CRLF evidence before/after the block, BOM handling and
+  mixed user lines, including repeated-run hash and mtime stability.
+- After resolution, `go test -race -count=1 ./...` passed with 983 tests/subtests
+  across 40 packages. E2E and the isolated current-backend PT/EN browser suite
+  also passed. These are Linux amd64 executions, not Windows-native validation.
+
+External-tool installers resolve recent releases and check downloaded artifacts
+where supported. This is not proof of full compatibility with every new upstream
+version: per-version MCP/client/platform validation remains a separate requirement.
+
+## Update guardrail (validated on Linux amd64)
+
+DWYT update flow runs `dwyt install`, which already resolved the latest release
+of every managed tool. What was missing was coordination for the one tool whose
+replacement is unsafe while in use:
+
+- `installReleaseBinary` gained a `beforeReplace` hook that runs only when the
+  verified candidate differs from the installed file (an identical re-run
+  changes nothing and touches no session).
+- For codebase-memory-mcp, the hook retires every process whose executable is
+  exactly the managed path (including "deleted" stale sessions), waits up to
+  5 s for graceful termination, force-kills leftovers and asks the coordinating
+  daemon to retire. A regression test installs over a live process and asserts
+  the session exited and the binary was replaced.
+- After install, a real probe (`cli list_projects` with the agent-facing
+  `CBM_CACHE_DIR`) reports a warning with the tool's own cause and remedy when
+  the new build still cannot start; the dashboard Setup treats `warning:` as a
+  finished step. Root-cause evidence from this machine: the active daemon was
+  build 0.12.1 with exe `(deleted)` while the installed binary was 0.13.0 —
+  every new call failed with a version conflict until sessions restarted.
+- Obsidian Windows installer: silent/plain failures now surface with the
+  installer's output, wait extended to 120 s, error lists all candidate paths,
+  installer downloads get a 30-minute budget. Static hardening with unit tests;
+  **not natively validated on Windows**.
+
+Fresh validation after this change: `go test -race -count=1 ./...` passed with
+990 tests/subtests in 40 packages; E2E and the isolated current-backend PT/EN
+browser suite passed; `go vet ./...`, `govulncheck ./...`, `npm audit`,
+`npm run build`/`lint` clean; Linux/macOS/Windows × amd64/arm64
+(`CGO_ENABLED=0`) all compiled. The retirement and probe code paths were
+executed only on Linux amd64.

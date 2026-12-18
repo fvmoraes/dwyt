@@ -79,7 +79,7 @@ func latestObsidianAsset(goos, arch string) (obsidianAsset, error) {
 // Download into a private, unique file. The caller owns it only after the
 // entire response matches both the size and digest from the GitHub API.
 func downloadObsidianAsset(asset obsidianAsset, dir string) (string, error) {
-	resp, err := openDownload(asset.URL, asset.Size)
+	resp, err := openDownloadWith(asset.URL, asset.Size, obsidianDownloadClient())
 	if err != nil {
 		return "", fmt.Errorf("obsidian download: %w", err)
 	}

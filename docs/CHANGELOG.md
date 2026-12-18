@@ -8,6 +8,15 @@ All notable changes to DWYT are documented here.
 
 ### Features
 
+- **Update guardrail** — `dwyt install` (which the DWYT installer runs when
+  updating) keeps every managed dependency at its latest release with update
+  coordination: when the codebase-memory-mcp binary actually changes, agent
+  sessions still running the previous build are retired first (exact
+  executable-path match only, never a name match), so the replaced binary can
+  never leave sessions running from a deleted file. If the tool still cannot
+  start after the update — for example another build or cache root remains
+  active — the step reports a warning with the tool's own cause and remedy
+  instead of a clean "ok".
 - **Native Memory Intelligence (Phase A)** — `dwyt_obsidian` now runs a
   three-level experimental memory engine over the existing vaults and SQLite: automatic
   capture from supported agent hooks through an offline spool (pattern-based
@@ -56,6 +65,11 @@ All notable changes to DWYT are documented here.
 
 ### Fixes
 
+- Windows Obsidian installer failures are no longer discarded: the silent-mode
+  fallback reports both exit results with the installer's own output, the
+  post-install wait is 120 s (Electron installers unpack asynchronously), the
+  error lists every searched path, and large installer downloads get a 30-minute
+  budget.
 - Setup cards now start collapsed; treemap segments preserve actual shares and
   activity bars share one scale. Memory stats requests carry the selected project,
   while unreliable query counts and briefing token costs render as unavailable.

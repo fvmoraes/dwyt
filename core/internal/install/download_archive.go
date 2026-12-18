@@ -41,7 +41,7 @@ type releaseBinary struct {
 	verify      func(string) error // optional check before publishing a new executable
 }
 
-func installReleaseBinary(rb releaseBinary) error {
+func installReleaseBinary(rb releaseBinary, beforeReplace func() error) error {
 	archive, err := fetchBytes(rb.archiveURL, maxArchiveBytes)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", rb.archiveName, err)
@@ -74,7 +74,7 @@ func installReleaseBinary(rb releaseBinary) error {
 	if err := os.MkdirAll(filepath.Dir(rb.destPath), 0755); err != nil {
 		return err
 	}
-	if err := writeVerifiedExecutable(rb.destPath, binData, rb.verify); err != nil {
+	if err := writeVerifiedExecutable(rb.destPath, binData, rb.verify, beforeReplace); err != nil {
 		return fmt.Errorf("write %s: %w", rb.destPath, err)
 	}
 	return nil
@@ -88,10 +88,10 @@ func installReleaseBinary(rb releaseBinary) error {
 // into place, moving any locked existing binary aside first. On Unix this is a
 // plain atomic replace via rename.
 func writeExecutableReplacingRunning(destPath string, binData []byte) error {
-	return writeVerifiedExecutable(destPath, binData, nil)
+	return writeVerifiedExecutable(destPath, binData, nil, nil)
 }
 
-func writeVerifiedExecutable(destPath string, binData []byte, verify func(string) error) error {
+func writeVerifiedExecutable(destPath string, binData []byte, verify func(string) error, beforeReplace func() error) error {
 	// Replacing a running daemon with identical bytes still unlinks its
 	// inode, breaking worker checks against /proc/<pid>/exe.
 	info, err := os.Lstat(destPath)
@@ -134,6 +134,14 @@ func writeVerifiedExecutable(destPath string, binData []byte, verify func(string
 	}
 	if verify != nil {
 		if err := verify(tmpPath); err != nil {
+			return err
+		}
+	}
+	// The replacement is committed from here on: any coordination (retiring
+	// sessions of the previous build) must happen in this window, after the
+	// candidate was verified and before the running file is replaced.
+	if beforeReplace != nil {
+		if err := beforeReplace(); err != nil {
 			return err
 		}
 	}

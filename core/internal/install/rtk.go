@@ -66,6 +66,8 @@ func installRTKNative(binPath string) error {
 		ext = "zip"
 	}
 	archive := fmt.Sprintf("rtk-%s.%s", target, ext)
+	// RTK is invoked per command (no long-lived process of this exact file to
+	// retire), so no before-replace coordination is needed.
 	return installReleaseBinary(releaseBinary{
 		archiveURL:  base + "/" + archive,
 		checksumURL: base + "/checksums.txt",
@@ -73,7 +75,7 @@ func installRTKNative(binPath string) error {
 		destPath:    binPath,
 		innerNames:  []string{"rtk", "rtk.exe"},
 		isZip:       isZip,
-	})
+	}, nil)
 }
 
 // rtkTargetTriple maps the Go platform to rtk's Rust release target triple.
