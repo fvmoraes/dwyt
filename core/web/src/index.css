@@ -583,16 +583,16 @@ progress::-webkit-progress-value { background: var(--green); border-radius: 4px;
 .treemap-seg {
   position: relative;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  padding: 6px 9px;
-  min-width: 26px;
+  border: 0;
+  padding: 6px 0;
+  min-width: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
-.treemap-seg .seg-name { font-size: 10px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.treemap-seg .seg-value { font-family: var(--font-tech); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+.treemap-seg .seg-name { padding-inline: 6px; font-size: 10px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.treemap-seg .seg-value { padding-inline: 6px; overflow: hidden; font-family: var(--font-tech); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
 .treemap-seg .seg-pct { position: absolute; right: 7px; bottom: 5px; font-size: 9.5px; color: var(--text-3); font-family: var(--font-tech); }
 
 .legend {
@@ -620,7 +620,7 @@ progress::-webkit-progress-value { background: var(--green); border-radius: 4px;
   height: 36px;
   min-width: 0;
 }
-.spark-col { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 1px; min-width: 0; }
+.spark-col { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 1px; min-width: 0; height: 100%; }
 .spark-bar { width: 100%; max-width: 7px; border-radius: 2px 2px 0 0; min-height: 0; }
 .spark-bar.input { background: var(--ctp-lavender); opacity: 0.72; }
 .spark-bar.saved { background: var(--ctp-peach); opacity: 0.85; }

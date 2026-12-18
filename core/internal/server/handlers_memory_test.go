@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,36 @@ func TestMemoryStatsEndpointRealCounters(t *testing.T) {
 	}
 	if stats["semantic_enabled"] != true || stats["dreaming"] != "off" {
 		t.Fatalf("level flags wrong: %v", stats)
+	}
+}
+
+func TestMemoryStatsEndpointUsesSelectedProject(t *testing.T) {
+	ds, store, _ := sessionTestServer(t)
+	if err := store.TouchProject(ds.DefaultProject); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := store.TouchProject(other); err != nil {
+		t.Fatal(err)
+	}
+	engine := ds.MemoryEngine()
+	if _, err := engine.Capture(context.Background(), ds.projectHashForPath(other), memory.CaptureEvent{
+		Agent: "test", Session: "s", Kind: "tool", Text: "Decisão: esta memória pertence somente ao segundo projeto.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/memory/stats?project="+url.QueryEscape(other), nil)
+	rec, result := do(t, ds, ds.apiMemoryStats, req)
+	if rec.Code != http.StatusOK || result["available"] != true {
+		t.Fatalf("stats: %d %s", rec.Code, rec.Body)
+	}
+	if total := result["stats"].(map[string]any)["total"]; total != float64(1) {
+		t.Fatalf("selected project total = %v, want 1", total)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/memory/stats?project="+url.QueryEscape(filepath.Join(other, "missing")), nil)
+	_, result = do(t, ds, ds.apiMemoryStats, req)
+	if result["available"] != false {
+		t.Fatalf("unknown project must not fall back: %v", result)
 	}
 }
 

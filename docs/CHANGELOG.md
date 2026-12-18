@@ -9,18 +9,19 @@ All notable changes to DWYT are documented here.
 ### Features
 
 - **Native Memory Intelligence (Phase A)** — `dwyt_obsidian` now runs a
-  three-level memory engine over the existing vaults and SQLite: automatic
-  capture from agent hooks through an offline spool (secret redaction,
-  selective classification, mandatory provenance), SQLite FTS5/BM25 search
+  three-level experimental memory engine over the existing vaults and SQLite: automatic
+  capture from supported agent hooks through an offline spool (pattern-based
+  redaction and selective classification), SQLite FTS5/BM25 search
   fused with local feature-hashing embeddings and knowledge-graph edges via
-  Reciprocal Rank Fusion under a token budget, session briefing
+  Reciprocal Rank Fusion under a word budget, session briefing
   (`obsidian_briefing`), cross-agent handoffs and compaction checkpoints
   (`obsidian_handoff`), lifecycle states with deterministic decay,
   reversible consolidation, consistency lint (`obsidian_memory_lint`),
   version history with restore, and project bootstrap synthesized from
-  Codebase conclusions. Level 2 (semantic) is local and dependency-free;
+  Codebase conclusions. The local feature-hashing retrieval is lexical-adjacent;
   Level 3 ("dreaming" via a user-configured LLM) is **off by default** and
-  only ever produces review-queued proposals.
+  only ever produces review-queued proposals. Phase A is not fully validated;
+  see the [incremental review](metrics/review-validation.md) for limitations.
 - **UI redesign** — Minimalist Technical Dashboard: Inter + JetBrains Mono
   served locally (OFL), token-scale design system, token overview with
   provenance captions, savings treemap, diagnostics with a real activity
@@ -31,6 +32,12 @@ All notable changes to DWYT are documented here.
   violations.
 
 ### Security
+
+- New memory spool events redact recognized secret patterns before storage;
+  capture sanitization precedes truncation so complete private-key blocks remain
+  detectable. Previously stored events, WAL files and backups are not rewritten.
+- Memory vault reads and writes are confined with `os.Root`, including protection
+  against symbolic links escaping the vault. Pattern redaction is not exhaustive.
 
 - **Stop/restart no longer runs global `pkill` patterns** — process shutdown
   only signals PIDs whose executable identity and start time match DWYT's
@@ -49,6 +56,9 @@ All notable changes to DWYT are documented here.
 
 ### Fixes
 
+- Setup cards now start collapsed; treemap segments preserve actual shares and
+  activity bars share one scale. Memory stats requests carry the selected project,
+  while unreliable query counts and briefing token costs render as unavailable.
 - Headroom installer keeps the previous working environment on failure
   (venv built in a temp dir, wrapper published by rename only on success);
   `rtk init --global` runs under a timeout.

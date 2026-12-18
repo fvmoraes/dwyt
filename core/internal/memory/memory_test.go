@@ -186,6 +186,51 @@ func TestCaptureRedactsBeforePersisting(t *testing.T) {
 	}
 }
 
+func TestCaptureSanitizesBeforeTruncating(t *testing.T) {
+	eng, _ := testEngine(t)
+	const material = "private-material-for-regression-test"
+	text := "Decisão: manter a configuração privada.\n-----BEGIN PRIVATE KEY-----\n" +
+		strings.Repeat(material+"\n", 40) + "-----END PRIVATE KEY-----"
+	id, err := eng.Capture(context.Background(), projectID, CaptureEvent{
+		Agent: "test", Session: "s", Kind: "tool", Text: text,
+	})
+	if err != nil || id == "" {
+		t.Fatalf("capture: id=%q err=%v", id, err)
+	}
+	m, err := eng.store.Get(id)
+	if err != nil || m == nil {
+		t.Fatalf("get: %v", err)
+	}
+	body, err := eng.ReadNote(projectID, m.Path)
+	if err != nil || strings.Contains(body, material) || !strings.Contains(body, "[REDACTED:private_key]") {
+		t.Fatalf("secret block was truncated before sanitization: err=%v", err)
+	}
+}
+
+func TestSpoolSanitizesBeforePersistence(t *testing.T) {
+	eng, _ := testEngine(t)
+	secret := "sk-abcdefghijklmnopqrstuvwxyz123456"
+	ev := CaptureEvent{
+		Agent: "agent " + secret, Session: "session " + secret,
+		Project: "/tmp/test-project", Kind: "tool", At: 1,
+		Text: "Decisão: usar configuração local sem expor " + secret,
+	}
+	if _, err := eng.store.EnqueueSpoolDirect(ev); err != nil {
+		t.Fatal(err)
+	}
+	var payload string
+	if err := eng.store.db.QueryRow(`SELECT payload FROM memory_spool`).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(payload, secret) || !strings.Contains(payload, "[REDACTED:") {
+		t.Fatalf("spool payload was not sanitized: %s", payload)
+	}
+	ev.Project = "/tmp/" + secret
+	if _, err := eng.EnqueueSpool(ev); err == nil {
+		t.Fatal("sensitive project path must be rejected, not persisted or silently changed")
+	}
+}
+
 func TestSpoolProcessesWithBackoffAndDedup(t *testing.T) {
 	eng, _ := testEngine(t)
 	ctx := context.Background()
@@ -223,6 +268,36 @@ func TestSpoolProcessesWithBackoffAndDedup(t *testing.T) {
 	}
 	if err := eng.store.db.QueryRow(`SELECT COUNT(*) FROM memory_spool`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("spool not drained: %d", n)
+	}
+}
+
+func TestVaultIORejectsPathsOutsideVault(t *testing.T) {
+	vaultDir := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.md"), []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	vault := NewVaultIO(func(string) (string, bool) { return vaultDir, true })
+	check := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := vault.Read(projectID, path); err == nil {
+			t.Errorf("read outside vault accepted: %s", path)
+		}
+		if err := vault.Write(projectID, path, "changed"); err == nil {
+			t.Errorf("write outside vault accepted: %s", path)
+		}
+	}
+	t.Run("parent traversal", func(t *testing.T) { check(t, "../secret.md") })
+	t.Run("absolute path", func(t *testing.T) { check(t, filepath.Join(outside, "secret.md")) })
+	t.Run("external symlink", func(t *testing.T) {
+		if err := os.Symlink(outside, filepath.Join(vaultDir, "escape")); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		check(t, "escape/secret.md")
+	})
+	body, err := os.ReadFile(filepath.Join(outside, "secret.md"))
+	if err != nil || string(body) != "outside" {
+		t.Fatalf("outside file modified: %q, %v", body, err)
 	}
 }
 

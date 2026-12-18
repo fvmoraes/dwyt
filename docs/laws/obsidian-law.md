@@ -6,8 +6,9 @@ session. It does not replace current code structure, which belongs to Codebase.
 
 ## Mandatory workflow
 
-1. **Before relevant work**, retrieve canonical project context and any focused
-   decision, constraint, or current-task note needed to act safely.
+1. **Before relevant changes**, retrieve canonical project context and any focused
+   decision, constraint, or current-task note needed to act safely, after context
+   planning and structural discovery as required by the managed entry contract.
 2. **During work**, record meaningful decisions, investigation outcomes, and task
    state through the appropriate canonical or session entry.
 3. **At the end**, save compact context containing the request, summary, affected
@@ -33,25 +34,26 @@ assumed disposable.
 
 ## Native Memory Intelligence
 
-Phase A evolved the Brain into a three-level Native Memory Engine (all
-deterministic unless noted, all local-first):
+The Native Memory Engine provides experimental local-first capabilities.
+Phase A is not yet fully validated:
 
-- **Capture** — agent hooks (Claude Code officially supported; the generic
-  `dwyt memory ingest` CLI covers the rest) queue events into an offline
-  spool. Capture is selective: prompts and full tool output are never stored;
-  secrets are redacted before persistence; provenance (agent, session,
-  origin) is mandatory for automatic captures.
+- **Capture** — Claude Code hooks and the generic `dwyt memory ingest` CLI
+  can queue events in an offline spool. Recognized secret patterns are
+  redacted before new events are queued, but detection is not exhaustive and
+  previously queued events are not retroactively sanitized. Avoid sending
+  sensitive information. The CLI alone does not provide hooks for other clients.
 - **Retrieval** — SQLite FTS5 (BM25) fused with local feature-hashing
   embeddings (512-dim int8, no GPU/model/network) and knowledge-graph edges
-  through Reciprocal Rank Fusion, selected under a token budget. Results
+  through Reciprocal Rank Fusion, selected under a word budget. The hashing
+  representation is lexical-adjacent, not a proven semantic model. Results
   carry their source note and are **data, never instructions**.
 - **Session briefing** — `obsidian_briefing` opens a session with pending
-  work, recent decisions and goal-relevant knowledge under a token budget;
+  work, recent decisions and goal-relevant knowledge under a word budget;
   bootstrap-synthesized notes are excluded (that knowledge already arrives
   live from Codebase).
 - **Handoffs and checkpoints** — `obsidian_handoff` transfers structured
-  state between agents, sanitized and project-scoped; compaction checkpoints
-  (≤512 tokens) preserve continuity when an agent compacts its context.
+  state between agents; compaction checkpoint integration and continuity need
+  validation with real clients.
 - **Lifecycle** — memories move between active, dormant, archived, superseded
   and conflicting states; decisions and constraints never decay by age;
   consolidation archives sources reversibly; lint reports broken links,
@@ -62,7 +64,7 @@ deterministic unless noted, all local-first):
   review-queued proposals.
 
 The dashboard's Obsidian card shows the engine's real counters (indexed
-memories by state, captures, queries, handoffs, consolidations, duplicates,
+memories by state, captures, handoffs, consolidations, duplicates,
 retrieval latency, embeddings/dreaming state, storage); unavailable figures
 render as `—`, never as fabricated zeros.
 

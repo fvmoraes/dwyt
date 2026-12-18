@@ -31,12 +31,16 @@ var memoryIngestCmd = &cobra.Command{
 	Short: "Ingest one agent hook event from stdin into the offline spool",
 	Long: "Reads a single JSON event on stdin (the payload an agent hook forwards) and " +
 		"queues it into DWYT's local spool for deterministic capture. Exits fast so " +
-		"hooks never slow the agent down. Body limits and sanitization apply at " +
-		"processing time, not here.",
+		"hooks never slow the agent down. Detected secrets are redacted before " +
+		"the event is queued.",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 256*1024))
+		const maxHookBytes = 256 * 1024
+		raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxHookBytes+1))
 		if err != nil {
 			return fmt.Errorf("read stdin: %w", err)
+		}
+		if len(raw) > maxHookBytes {
+			return nil // reject truncated input; it cannot be sanitized reliably
 		}
 		ev := memory.CaptureEvent{
 			Agent:   ingestAgentFlag,
@@ -89,7 +93,7 @@ var (
 func ingestTextFromHook(payload map[string]any) string {
 	for _, key := range []string{"text", "content", "summary"} {
 		if v, ok := payload[key].(string); ok && strings.TrimSpace(v) != "" {
-			return truncateRunes(v, 800)
+			return v
 		}
 	}
 	// Compaction checkpoints: transcript path stays out; the goal hint travels
@@ -101,20 +105,12 @@ func ingestTextFromHook(payload map[string]any) string {
 		if input, ok := payload["tool_input"].(map[string]any); ok {
 			for _, key := range []string{"command", "description", "file_path"} {
 				if v, ok := input[key].(string); ok && v != "" {
-					return truncateRunes(tool+": "+v, 400)
+					return tool + ": " + v
 				}
 			}
 		}
 	}
 	return ""
-}
-
-func truncateRunes(s string, max int) string {
-	runes := []rune(s)
-	if len(runes) <= max {
-		return s
-	}
-	return string(runes[:max]) + " …"
 }
 
 // memoryIngestSpool writes one event into the DWYT spool. It opens the same

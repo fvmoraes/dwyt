@@ -12,8 +12,18 @@ dwyt memory ingest < event.json      # offline hook ingestion (agent hooks call 
 dwyt memory spool                    # inspect pending spool events
 ```
 
-The dashboard UI suite (`core/web/test/dashboard.mjs`) also exercises the
-memory counters against a live daemon (see UI section below).
+The dashboard UI suite (`core/web/test/dashboard.mjs`) covers PT/EN across
+five viewports, collapsed cards, keyboard navigation and accessibility scans.
+To build the current backend and run the suite against its embedded frontend
+with a disposable profile and loopback ports, run from `core/`:
+
+```bash
+DWYT_UI_TEST=1 go test -tags=integration ./test -run '^TestDashboardUI$' -count=1 -v
+```
+
+Install the web test dependencies and a Playwright browser first. Set
+`CHROME_CHANNEL=chrome` to use an installed Chrome; `DWYT_SCREENSHOTS` selects
+an optional screenshot output directory. The test never uses the user's daemon.
 
 ## Test memory in Obsidian
 

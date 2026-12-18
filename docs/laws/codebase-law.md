@@ -27,7 +27,10 @@ not replace structural analysis.
 
 ## Working with other capabilities
 
-There is no universal order of tools. The task stage determines the capability:
+The managed agent entry contract defines the mandatory discovery workflow:
+Optimizer → Codebase → Obsidian → targeted shell/file access.
+Use the appropriate capability within that workflow; do not retrieve unrelated
+context just to exercise a tool. The direct-access exceptions above still apply.
 
 - The Optimizer establishes a budget before broad retrieval.
 - Codebase answers current code-structure questions.

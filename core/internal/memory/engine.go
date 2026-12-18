@@ -88,9 +88,29 @@ func (e *Engine) writeNote(projectID, relPath, body string) error {
 	return e.vault.Write(projectID, relPath, body)
 }
 
-// EnqueueSpool accepts one raw event for later processing. Deduplication is by
-// content key so retries and hook replays never multiply notes (A.08).
+// EnqueueSpool redacts detected secrets before persisting an event.
+// Project paths cannot be redacted without breaking routing, so sensitive paths
+// are rejected. Existing spool entries are not modified.
 func (e *Engine) EnqueueSpool(ev CaptureEvent) (queued bool, err error) {
+	s := e.sanitizer
+	if s == nil {
+		s = newSanitizer()
+	}
+	if s.LooksSensitive(ev.Project) {
+		return false, fmt.Errorf("memory: project path contains sensitive material")
+	}
+	ev.Agent, _ = s.Sanitize(ev.Agent)
+	ev.Session, _ = s.Sanitize(ev.Session)
+	ev.Kind, _ = s.Sanitize(ev.Kind)
+	ev.Category, _ = s.Sanitize(ev.Category)
+	ev.Text, _ = s.Sanitize(ev.Text)
+	maxChars := e.limits.MaxChars
+	if maxChars <= 0 {
+		maxChars = DefaultLimits().MaxChars
+	}
+	if text := []rune(ev.Text); len(text) > maxChars {
+		ev.Text = string(text[:maxChars])
+	}
 	if ev.At == 0 {
 		ev.At = time.Now().Unix()
 	}
@@ -228,15 +248,17 @@ func (e *Engine) Capture(ctx context.Context, projectID string, ev CaptureEvent)
 	if len(text) < e.limits.MinChars {
 		return "", nil
 	}
-	if len(text) > e.limits.MaxChars {
-		text = text[:e.limits.MaxChars]
-	}
 	if ev.Session != "" {
 		if over, err := e.sessionOverCap(projectID, ev.Session); err != nil || over {
 			return "", err
 		}
 	}
 	clean, secrets := e.sanitizer.Sanitize(text)
+	// Redact complete blocks before bounding the candidate: cutting off a PEM
+	// footer first would prevent the sanitizer from recognizing the secret.
+	if runes := []rune(clean); len(runes) > e.limits.MaxChars {
+		clean = string(runes[:e.limits.MaxChars])
+	}
 	category, epistemic := ev.Category, ""
 	if category == "" {
 		category, epistemic = Classify(clean)

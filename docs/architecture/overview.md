@@ -52,5 +52,7 @@ operational logs and sessions may expire only after reusable knowledge is promot
 - [Optimizer Law](../laws/optimizer-law.md), [Codebase Law](../laws/codebase-law.md),
   and [Obsidian Law](../laws/obsidian-law.md) state the mandatory workflows.
 
-There is no universal tool ordering. Each capability is used in the stage where its
-evidence or operation is needed, with the Optimizer setting the retrieval envelope.
+The managed agent workflow follows the [Codebase Law](../laws/codebase-law.md):
+planning first, structural discovery, durable project memory, then targeted
+file or shell access when needed. The Optimizer sets the retrieval envelope;
+each supplier stays within its ownership boundary.

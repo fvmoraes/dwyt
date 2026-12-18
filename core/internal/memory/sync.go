@@ -31,14 +31,18 @@ func (v *VaultIO) Write(projectID, relPath, body string) error {
 		return fmt.Errorf("memory: vault not available for project")
 	}
 	clean := filepath.Clean(relPath)
-	if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+	if !filepath.IsLocal(clean) {
 		return fmt.Errorf("memory: path escapes vault: %s", relPath)
 	}
-	full := filepath.Join(dir, clean)
-	if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(full, []byte(body), 0600)
+	defer root.Close()
+	if err := root.MkdirAll(filepath.Dir(clean), 0700); err != nil {
+		return err
+	}
+	return root.WriteFile(clean, []byte(body), 0600)
 }
 
 // Read returns the note body (empty when missing).
@@ -47,8 +51,16 @@ func (v *VaultIO) Read(projectID, relPath string) (string, error) {
 	if !ok || dir == "" {
 		return "", nil
 	}
-	full := filepath.Join(dir, filepath.Clean(relPath))
-	data, err := os.ReadFile(full)
+	clean := filepath.Clean(relPath)
+	if !filepath.IsLocal(clean) {
+		return "", fmt.Errorf("memory: path escapes vault: %s", relPath)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	data, err := root.ReadFile(clean)
 	if os.IsNotExist(err) {
 		return "", nil
 	}

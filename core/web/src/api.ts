@@ -583,8 +583,8 @@ export interface MemoryStatsPayload {
   stats?: MemoryEngineStats
 }
 
-export async function getMemoryStats(): Promise<MemoryStatsPayload> {
-  const r = await fetch(`${API}/memory/stats`)
+export async function getMemoryStats(projectPath: string): Promise<MemoryStatsPayload> {
+  const r = await fetch(`${API}/memory/stats?${new URLSearchParams({ project: projectPath })}`)
   return parseJSON(r) as Promise<MemoryStatsPayload>
 }
 

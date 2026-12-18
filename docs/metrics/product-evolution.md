@@ -1,5 +1,10 @@
 # Relatório de evolução do produto — DWYT
 
+> Histórico da evolução anterior. Consulte a [revisão incremental](review-validation.md)
+> para as verificações atuais e as limitações que impedem considerar a Phase A
+> integralmente concluída. Números, hashes de bundle e declarações de aceite abaixo
+> descrevem o estado registrado na ocasião, não o estado atual completo.
+
 Data: 2026-12-17 · Branch local `melhorias` (sem commit/push) · Base `13ce866`.
 Sandbox e evidências temporárias: `/tmp/opencode/dwyt-evolution-m0IwZZic`.
 

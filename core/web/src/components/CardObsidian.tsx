@@ -74,24 +74,29 @@ export default function CardObsidian(props: Props) {
 
   // Native Memory Engine counters (real, from the index tables). Absent values
   // render "-", and the level flags come from the engine, never invented.
-  const [mi, setMi] = useState<MemoryEngineStats | null>(null)
+  const [memoryResult, setMemoryResult] = useState<{ project: string; stats: MemoryEngineStats | null } | null>(null)
+  const mi = memoryResult?.project === indexPath ? memoryResult.stats : null
   const [miAvailable, setMiAvailable] = useState(true)
   useEffect(() => {
     let cancelled = false
     const load = async () => {
+      if (!indexPath) return
       try {
-        const payload = await getMemoryStats()
+        const payload = await getMemoryStats(indexPath)
         if (cancelled) return
         setMiAvailable(payload.available)
-        setMi(payload.stats ?? null)
+        setMemoryResult({ project: indexPath, stats: payload.stats ?? null })
       } catch {
-        if (!cancelled) setMiAvailable(false)
+        if (!cancelled) {
+          setMemoryResult({ project: indexPath, stats: null })
+          setMiAvailable(false)
+        }
       }
     }
     load()
     const timer = setInterval(load, 10000)
     return () => { cancelled = true; clearInterval(timer) }
-  }, [])
+  }, [indexPath])
 
   const stat = (v: number | undefined) => (typeof v === 'number' ? String(v) : '-')
   const stateCount = (s: string) => (mi?.by_state && typeof mi.by_state[s] === 'number' ? String(mi.by_state[s]) : '-')
@@ -137,8 +142,8 @@ export default function CardObsidian(props: Props) {
           <Row label={t.miArchivedLabel} value={stateCount('archived')} />
           <Row label={t.miConflictingLabel} value={stateCount('conflicting')} />
           <Row label={t.miCapturesLabel} value={mi ? stat(mi.captures_auto) : '-'} />
-          <Row label={t.miQueriesLabel} value={mi ? `${stat(mi.queries_lexical)} / ${stat(mi.queries_semantic)}` : '-'} title={t.miQueriesHint} />
-          <Row label={t.miBriefingLabel} value={mi && mi.last_briefing_tokens > 0 ? `${mi.last_briefing_tokens} tok` : '-'} />
+          <Row label={t.miQueriesLabel} value="-" title={t.miQueriesHint} />
+          <Row label={t.miBriefingLabel} value="-" />
           <Row label={t.miHandoffsLabel} value={mi ? stat(mi.handoffs) : '-'} />
           <Row label={t.miConsolidationsLabel} value={mi ? stat(mi.consolidations) : '-'} />
           <Row label={t.miDuplicatesLabel} value={mi ? stat(mi.duplicates_found) : '-'} />

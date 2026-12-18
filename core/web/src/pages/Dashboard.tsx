@@ -561,7 +561,7 @@ export default function Dashboard() {
                 {segments.map(s => {
                   const pct = Math.round((s.saved / segmentSum) * 100)
                   return (
-                    <div key={s.name} className="treemap-seg" style={{ flex: `${Math.max(pct, 4)} 1 0%`, background: s.bg, borderColor: 'transparent' }}>
+                    <div key={s.name} className="treemap-seg" title={`${legendNames[s.name]}: ${fmtKnown(s.saved)} (${pct}%)`} style={{ flex: `${s.saved} 1 0%`, background: s.bg }}>
                       <span className="seg-name">{legendNames[s.name]}</span>
                       <span className="seg-value num" style={{ color: s.color }}>{fmtKnown(s.saved)}</span>
                       <span className="seg-pct">{pct}%</span>
@@ -765,6 +765,7 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
   const points = series?.points ?? []
   const maxInput = Math.max(0, ...points.map(p => p.input))
   const maxSaved = Math.max(0, ...points.map(p => p.saved))
+  const maxActivity = Math.max(maxInput, maxSaved)
   const hasActivity = maxInput > 0 || maxSaved > 0
 
   return (
@@ -802,8 +803,8 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
             <div className="spark" role="img" aria-label={t.activityTitle}>
               {points.map((p, i) => (
                 <div key={p.t || i} className="spark-col" title={`${new Date(p.t * 1000).toLocaleTimeString()} · in ${p.input} · saved ${p.saved}`}>
-                  {p.input > 0 && <div className="spark-bar input" style={{ height: `${(p.input / maxInput) * 100}%` }} />}
-                  {p.saved > 0 && <div className="spark-bar saved" style={{ height: `${(p.saved / maxSaved) * 100}%` }} />}
+                  {p.input > 0 && <div className="spark-bar input" style={{ height: `${(p.input / maxActivity) * 100}%` }} />}
+                  {p.saved > 0 && <div className="spark-bar saved" style={{ height: `${(p.saved / maxActivity) * 100}%` }} />}
                 </div>
               ))}
             </div>

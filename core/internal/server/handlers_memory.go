@@ -139,7 +139,10 @@ func (ds *DashboardServer) apiMemoryStats(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"available": false, "reason": "memory engine unavailable"})
 		return
 	}
-	project := ds.defaultStatusProject()
+	project := c.Query("project")
+	if project == "" {
+		project = ds.defaultStatusProject()
+	}
 	pid := ds.projectHashForPath(project)
 	if pid == "" {
 		c.JSON(http.StatusOK, gin.H{"available": false, "reason": "no registered project"})

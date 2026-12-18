@@ -7,7 +7,7 @@ It works with Claude Code, Codex, Copilot, Kiro, Cursor, and OpenCode, all manag
 | Component | Role |
 |---|---|
 | **`dwyt_optimizer`** | Efficiency policy: context budget, Token ROI ranking, output contracts, cache guidance, deterministic routing, raw object store |
-| **`dwyt_obsidian`** | Brain: durable project memory (canonical knowledge, decisions, tasks, sessions) plus the Native Memory Engine — hook capture with offline spool, secret redaction, FTS5 + local semantic embeddings, hybrid RRF retrieval, knowledge graph, session briefing, cross-agent handoffs, lifecycle and versioning (Level 3 LLM "dreaming" is opt-in and off by default) |
+| **`dwyt_obsidian`** | Brain: durable project memory (canonical knowledge, decisions, tasks, sessions) plus the experimental Native Memory Engine — hook capture with offline spool, pattern-based secret redaction, FTS5 + local feature-hashing vectors, hybrid RRF retrieval, knowledge graph, session briefing, cross-agent handoffs, lifecycle and versioning (Level 3 LLM "dreaming" is opt-in and off by default) |
 | **`dwyt_codebase`** | Code intelligence: symbols, routes, call paths, dependencies, impact |
 | **RTK** | Terminal output compression (CLI, not an MCP) |
 | **Headroom** | Optional transport-level API compression — never a source of truth |

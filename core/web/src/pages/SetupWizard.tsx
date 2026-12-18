@@ -207,7 +207,7 @@ export default function SetupWizard() {
 
       <div className="setup-stack">
         {/* ── Project ── */}
-        <details className="card" open>
+        <details className="card">
           <summary>
             <CardHeader icon="🗂" label={t.project} color="var(--text)" state="active" badgeText={{ icon: '', text: projectPath ? t.selectedLabel : t.noneSelected, color: projectPath ? 'var(--green)' : 'var(--text-3)' }} />
             <CardPeek value={projectPath || '-'} label={t.projectDirectoryLabel} />
@@ -329,9 +329,10 @@ export default function SetupWizard() {
         </details>
 
         {/* ── Installation summary ── */}
-        <details className="card" open>
+        <details className="card">
           <summary>
             <CardHeader icon="≡" label={t.installationSummary} color="var(--text)" state="active" badgeText={{ icon: '', text: '', color: 'var(--text-3)' }} />
+            <CardPeek value={`${tools.filter(id => id !== 'obsidian').length + 1} / ${ias.length}`} label={`${t.selectedToolsLabel} / ${t.selectedClientsLabel}`} />
           </summary>
           <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
             <Metric label={t.selectedToolsLabel} value={String(tools.filter(id => id !== 'obsidian').length + 1)} size="sm" />
