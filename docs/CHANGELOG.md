@@ -4,6 +4,65 @@ All notable changes to DWYT are documented here.
 
 ---
 
+## Unreleased
+
+### Features
+
+- **Native Memory Intelligence (Phase A)** — `dwyt_obsidian` now runs a
+  three-level memory engine over the existing vaults and SQLite: automatic
+  capture from agent hooks through an offline spool (secret redaction,
+  selective classification, mandatory provenance), SQLite FTS5/BM25 search
+  fused with local feature-hashing embeddings and knowledge-graph edges via
+  Reciprocal Rank Fusion under a token budget, session briefing
+  (`obsidian_briefing`), cross-agent handoffs and compaction checkpoints
+  (`obsidian_handoff`), lifecycle states with deterministic decay,
+  reversible consolidation, consistency lint (`obsidian_memory_lint`),
+  version history with restore, and project bootstrap synthesized from
+  Codebase conclusions. Level 2 (semantic) is local and dependency-free;
+  Level 3 ("dreaming" via a user-configured LLM) is **off by default** and
+  only ever produces review-queued proposals.
+- **UI redesign** — Minimalist Technical Dashboard: Inter + JetBrains Mono
+  served locally (OFL), token-scale design system, token overview with
+  provenance captions, savings treemap, diagnostics with a real activity
+  series (`/api/telemetry/timeseries`), expand/collapse all, accessible
+  sidebar/file browser, horizontal Setup with installation summary, and real
+  Native Memory Intelligence counters on the Obsidian card. Validated at
+  1920×768, 1920×1080, 1366×768, 768×1024 and 390×844 (PT/EN) with zero axe
+  violations.
+
+### Security
+
+- **Stop/restart no longer runs global `pkill` patterns** — process shutdown
+  only signals PIDs whose executable identity and start time match DWYT's
+  records; legacy pre-record daemons are located by exact exe/cmdline/home
+  under pidfd (Linux) and left alone elsewhere.
+- **Agent config writes are atomic** — MCP client configs (including
+  OpenCode's V2 `mcp.servers` layout with `disabled`/`protocol` respected)
+  are written through temp+rename with mode preservation and skipped when
+  identical, and never clobber non-object user fields.
+- **Dependencies** — `golang.org/x/*` and npm dependency bumps took
+  `govulncheck` from 14 reachable findings to 0 and `npm audit` from 17
+  (2 critical) to 0.
+- **`.gitignore` management is byte-exact** — CRLF/BOM preserved, duplicate
+  and partial-marker files refused, repeated `dwyt .` runs leave mtime and
+  hash untouched.
+
+### Fixes
+
+- Headroom installer keeps the previous working environment on failure
+  (venv built in a temp dir, wrapper published by rename only on success);
+  `rtk init --global` runs under a timeout.
+- The legacy E2E script no longer kills every `dwyt daemon` on the machine —
+  it wraps a Go integration test that builds its own binary on temporary
+  loopback ports with isolated `HOME`/`DWYT_HOME`.
+- Obsidian health and tool details are project-scoped; global counters never
+  masquerade as project metrics, and unmeasured figures render as `—`.
+- `MeasureStartupTax` results are isolated per call (cached catalog, cloned
+  reports) and the managed instruction block shrank 3.444 → 2.805 bytes with
+  the briefing/handoff/lint additions.
+
+---
+
 ## v5.0.0
 
 ### Features

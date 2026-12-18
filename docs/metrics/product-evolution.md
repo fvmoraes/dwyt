@@ -27,10 +27,11 @@ reiniciado; nenhuma versão oficial foi alterada.
 | 10 | Telas | Setup em seções com resumo real; Sidebar/FileBrowser acessíveis; `/api` relativo |
 | 11 | Métricas | `provenance` em todos os detalhes; sem fallback global; sessão com fonte |
 | 12 | Eficiência | Instrução 3.444→2.576 B; `MeasureStartupTax` 228,9 µs→1,05 µs |
-| 13 | Segurança | race limpo (940); identidade de processo verificada; pidfd para legado |
+| 13 | Segurança | race limpo (970); identidade de processo verificada; pidfd para legado |
 | 14 | Validação | Linux amd64 nativo completo; cross-compile 6 alvos sem execução |
 | 15 | Consolidação | Relatório, plano e docs alinhados; dist versionado regenerado |
 | UI-R | Redesign | 7 referências: hero, treemap, sparkline, NMI, Setup; axe 0 em 5 resoluções |
+| PA | Native Memory Intelligence | Motor de memória em 3 níveis no `dwyt_obsidian` (ver changelog Unreleased e `plan/PHASE_A_NATIVE_MEMORY_INTELLIGENCE_REPORT.md`) |
 
 ## Redesign da interface (UI-R)
 
@@ -67,14 +68,18 @@ resoluções obrigatórias (`shots-slim/`).
 
 ## Métricas antes/depois (medidas)
 
-- Testes Go com `-race`: 853 → 940 (39 pacotes), todos verdes.
+- Testes Go com `-race`: 853 → 970 (40 pacotes), todos verdes.
 - `npm audit`: 17 alertas (2 críticos) → 0. `govulncheck` (alcançáveis): 14 → 0.
 - Instrução gerenciada injetada em clientes: 3.444 B / 861 tokens estimados
-  → 2.576 B / 644 tokens (-25%). Gate `TestStartupTaxBaseline` atualizado.
+  → 2.805 B / 702 tokens. A primeira redução (-25%, Fase 12) encolheu o bloco;
+  a Fase A adicionou as 3 ferramentas de memória (+353 tokens de catálogo) e a
+  linha de briefing/handoff/lint (+58 tokens de instrução), com gates
+  congelados justificados (`TestStartupTaxBaseline`, orçamento 3.500 B).
 - `BenchmarkMeasureStartupTax/schemas` (8×250 ms, mediana): 214 µs → 1,05 µs.
 - `BenchmarkCompressionGate/large_compress`: 11,76 ms → 11,42–11,97 ms (pareado).
-- Bundle web: 351,6 kB JS (gzip 107,6 kB) + 27,8 kB CSS (gzip 6,5 kB) +
-  ~520 kB de fontes locais (cache de origem única).
+- Bundle web: 355,2 kB JS (gzip 108,7 kB) + 27,7 kB CSS (gzip 6,5 kB) +
+  ~520 kB de fontes locais (cache de origem única); hash atual
+  `index-ak1ylp-R.js` / `index-BAEumVAz.css`.
 - Acessibilidade: axe 0 violations em 1920×768, 1920×1080, 1366×768,
   768×1024 e 390×844, PT/EN (dashboard e setup).
 - E2E integrado: ciclo completo em sandbox isolada (instalar, registrar,
