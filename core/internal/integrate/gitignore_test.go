@@ -258,6 +258,10 @@ func TestGitignoreConvergesWithoutRewriting(t *testing.T) {
 		{"duplicates", lf + "mine\n" + crlf + "# end", lf + "mine\n# end"},
 		{"comments", comment, comment + "\n" + lf},
 		{"mixed", "keep\n" + crlf + "tail\n", "keep\n" + crlf + "tail\n"},
+		{"normalize legacy LF block in CRLF file", ".env\r\n" + lf + "bin/\r\n", ".env\r\n" + crlf + "bin/\r\n"},
+		{"CRLF evidence after block", lf + "mine\r\n", crlf + "mine\r\n"},
+		{"BOM with legacy LF block", "\ufeffmine\r\n" + lf, "\ufeffmine\r\n" + crlf},
+		{"mixed user endings preserve managed style", "mine\r\nkeep\n" + lf + "tail\r\n", "mine\r\nkeep\n" + lf + "tail\r\n"},
 		{"existing rule", "*mcp.json\n", "*mcp.json\n\n# dwyt start\n*opencode.json\n# dwyt end\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -318,4 +322,37 @@ func readTestFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestEnsureGitignoreBlock_KeepsCRLFFile(t *testing.T) {
+	projectPath := t.TempDir()
+	path := filepath.Join(projectPath, ".gitignore")
+	crlfBlock := strings.ReplaceAll(gitignoreManagedBlock, "\n", "\r\n")
+
+	// Append to a CRLF file: no bare LF may be introduced.
+	writeTestFile(t, path, ".env\r\nbin/\r\n")
+	if err := EnsureGitignoreBlock(projectPath); err != nil {
+		t.Fatal(err)
+	}
+	want := ".env\r\nbin/\r\n\r\n" + crlfBlock
+	if got := readTestFile(t, path); got != want {
+		t.Fatalf("append: got %q, want %q", got, want)
+	}
+
+	// Rerun is a no-op.
+	if err := EnsureGitignoreBlock(projectPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTestFile(t, path); got != want {
+		t.Fatalf("rerun changed file: %q", got)
+	}
+
+	// An LF block left by older versions in a CRLF file is normalized.
+	writeTestFile(t, path, ".env\r\n"+gitignoreManagedBlock+"bin/\r\n")
+	if err := EnsureGitignoreBlock(projectPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTestFile(t, path); got != ".env\r\n"+crlfBlock+"bin/\r\n" {
+		t.Fatalf("normalize: got %q", got)
+	}
 }

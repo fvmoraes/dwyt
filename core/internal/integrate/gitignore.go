@@ -46,6 +46,7 @@ func updateGitignoreBlock(content string) (string, error) {
 	start := -1
 	blocks := []blockSpan{}
 	userRules := map[string]bool{}
+	userCRLF, userLF := false, false
 	ambiguous := errors.New("unpaired or nested DWYT markers in .gitignore")
 	for line := range strings.Lines(body) {
 		text := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
@@ -64,6 +65,11 @@ func updateGitignoreBlock(content string) (string, error) {
 		default:
 			if start < 0 {
 				userRules[text] = true
+				if strings.HasSuffix(line, "\r\n") {
+					userCRLF = true
+				} else if strings.HasSuffix(line, "\n") {
+					userLF = true
+				}
 			}
 		}
 		offset += len(line)
@@ -78,6 +84,12 @@ func updateGitignoreBlock(content string) (string, error) {
 		sample = content[blocks[0].start:blocks[0].end]
 	}
 	if first, _, _ := strings.Cut(sample, "\n"); strings.HasSuffix(first, "\r") {
+		eol = "\r\n"
+	}
+	// Normalize legacy LF blocks when the user-owned lines consistently use
+	// CRLF (for example, a Windows checkout). Ambiguous mixed files retain
+	// the managed block's own style; user-owned bytes are never normalized.
+	if userCRLF && !userLF {
 		eol = "\r\n"
 	}
 	lines := []string{gitignoreStartMarker}
