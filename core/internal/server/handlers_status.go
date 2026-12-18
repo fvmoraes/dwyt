@@ -298,10 +298,13 @@ func (ds *DashboardServer) toolDetails(projectPath, window string) map[string]*T
 	// Persist the cumulative metrics as timestamped deltas so the dashboard can
 	// answer "how much did I save / run / index in the last hour / 24h / 7d?".
 	// Recording is idempotent (only positive growth since the last poll).
-	if ds.Store != nil && projectPath != "" {
+	if ds.Store != nil && projectPath != "" && ds.lifecycleRunning() {
 		ds.recordSavingsSnapshot(projectPath, details)
 		// Memory engine maintenance rides the same poll cadence (A.08/A.04):
 		// incremental sync + spool drain + hourly decay, all bounded.
+		// Production serves requests only with the lifecycle running, so this
+		// never spawns for a torn-down or direct-handler server whose store
+		// and TempDir may already be going away.
 		go ds.runMemoryMaintenance()
 	}
 	if since, ok := savingsWindowCutoff(window); ok {
@@ -340,6 +343,17 @@ func toolMetrics(d *ToolDetail) map[string]int64 {
 
 // recordSavingsSnapshot stores the per-tool, per-metric delta since the
 // previous poll, and prunes events past the largest supported window.
+// lifecycleRunning reports whether the dashboard lifecycle is serving: in
+// production, requests only arrive after the bind, so detached background
+// work (memory maintenance) is spawned only in that state.
+func (ds *DashboardServer) lifecycleRunning() bool {
+	ds.lifecycleMu.Lock()
+	defer ds.lifecycleMu.Unlock()
+	return ds.lifecycleStarted && !ds.lifecycleStopping && !ds.shutdownStarted
+}
+
+// recordSavingsSnapshot persists the cumulative tool metrics as timestamped
+// deltas so the dashboard can answer windowed questions.
 func (ds *DashboardServer) recordSavingsSnapshot(projectPath string, details map[string]*ToolDetail) {
 	pid := db.HashPath(projectPath)
 	ds.savingsMu.Lock()

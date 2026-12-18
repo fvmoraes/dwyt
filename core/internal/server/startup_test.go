@@ -192,7 +192,7 @@ func TestDashboardServesWhileStartupTasksRun(t *testing.T) {
 
 	close(release)
 	select {
-	case <-ds.startupDone:
+	case <-ds.StartupCompletion(5 * time.Second):
 	case <-time.After(5 * time.Second):
 		t.Fatal("startup tasks never completed")
 	}
@@ -228,7 +228,7 @@ func TestStartupTaskFailureDoesNotKillDashboard(t *testing.T) {
 		t.Fatalf("dashboard unavailable after a failing startup task: %v", err)
 	}
 	select {
-	case <-ds.startupDone:
+	case <-ds.StartupCompletion(5 * time.Second):
 	case <-time.After(5 * time.Second):
 		t.Fatal("startup did not finish after a task failure")
 	}
@@ -262,7 +262,8 @@ func TestStartupTasksStopOnCancelledContext(t *testing.T) {
 		},
 	}}
 
-	done := ds.runStartupTasks(ctx, ds.startupTasksOverride)
+	done := make(chan struct{})
+	ds.runStartupTasks(ctx, ds.startupTasksOverride, done)
 
 	select {
 	case <-done:
@@ -409,7 +410,7 @@ func TestVaultEndpointsFailFastDuringStructuralMigration(t *testing.T) {
 
 	close(release)
 	select {
-	case <-ds.startupDone:
+	case <-ds.StartupCompletion(5 * time.Second):
 	case <-time.After(5 * time.Second):
 		t.Fatal("structural migration never completed")
 	}
@@ -572,7 +573,7 @@ func TestCoreAvailabilityMatrix(t *testing.T) {
 		}
 		startDashboard(t, ds)
 		select {
-		case <-ds.startupDone:
+		case <-ds.StartupCompletion(5 * time.Second):
 		case <-time.After(5 * time.Second):
 			t.Fatal("failing optional startup tasks did not finish")
 		}

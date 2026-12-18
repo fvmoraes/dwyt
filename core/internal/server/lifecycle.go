@@ -228,6 +228,21 @@ func (ds *DashboardServer) Shutdown(ctx context.Context) error {
 		startupCancel()
 	}
 
+	// Memory maintenance rides detached poll goroutines (handlers_status).
+	// Give them a bounded window to observe the cancellation before the
+	// store closes, so no vault write races the caller's cleanup.
+	maintDone := make(chan struct{})
+	go func() {
+		ds.memoryMaintWG.Wait()
+		close(maintDone)
+	}()
+	select {
+	case <-maintDone:
+	case <-time.After(3 * time.Second):
+		log.Warn("memory maintenance goroutines did not finish in time",
+			log.Fields{"detail": "continuing shutdown; residual writes are bounded"})
+	}
+
 	var shutdownErrs []error
 	if httpServer != nil {
 		if err := httpServer.Shutdown(ctx); err != nil {

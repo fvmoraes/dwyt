@@ -88,7 +88,11 @@ type DashboardServer struct {
 	// throttle keeps the hourly cadence honest across concurrent polls.
 	memoryMaintMu     sync.Mutex
 	memoryMaintCancel context.CancelFunc
-	memoryLastDecay   int64
+	// memoryMaintWG tracks the detached maintenance goroutines so shutdown
+	// can wait (bounded) for them before the store and the test TempDir go
+	// away — a write racing TempDir cleanup failed CI cleanup once.
+	memoryMaintWG   sync.WaitGroup
+	memoryLastDecay int64
 	// SvcCtl is the service reconciler: the single watchdog that adopts
 	// healthy instances, publishes lifecycle states and recovers dead
 	// auto-start services with bounded backoff.

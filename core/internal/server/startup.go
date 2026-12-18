@@ -180,9 +180,9 @@ func (ds *DashboardServer) taskHousekeeperStart(ctx context.Context) error {
 // runStartupTasks executes the tasks sequentially in the background. Each
 // task is logged with its duration; a failure is logged and does not stop
 // the remaining tasks. A cancelled context stops the loop before the next
-// task. The returned channel closes when the loop finishes (or aborts).
-func (ds *DashboardServer) runStartupTasks(ctx context.Context, tasks []startupTask) <-chan struct{} {
-	done := make(chan struct{})
+// task. The done channel is created by the caller and passed in so the
+// assignment to the server stays under the lifecycle lock.
+func (ds *DashboardServer) runStartupTasks(ctx context.Context, tasks []startupTask, done chan struct{}) {
 	go func() {
 		defer close(done)
 		for _, task := range tasks {
@@ -216,19 +216,38 @@ func (ds *DashboardServer) runStartupTasks(ctx context.Context, tasks []startupT
 			})
 		}
 	}()
-	return done
 }
 
 // startBackgroundReconciliation launches the ordered startup tasks and
-// records their completion channel on the server. Headroom process startup is
-// tracked independently so its health budget cannot serialize vault migration.
-// Test overrides replace the real task list entirely.
+// records their completion channel on the server. The caller must hold
+// lifecycleMu — serveDashboard publishes every lifecycle goroutine under it —
+// which keeps this write synchronized with Shutdown and the
+// StartupCompletion accessor without re-locking (sync.Mutex is not
+// reentrant, and a second Lock here deadlocked every server start).
 func (ds *DashboardServer) startBackgroundReconciliation(ctx context.Context) {
 	tasks := ds.startupTasksOverride
 	if tasks == nil {
 		tasks = ds.buildStartupTasks()
 	}
 	startupCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	ds.startupCancel = cancel
-	ds.startupDone = ds.runStartupTasks(startupCtx, tasks)
+	ds.startupDone = done
+	ds.runStartupTasks(startupCtx, tasks, done)
+}
+
+// StartupCompletion returns the channel closed when the background startup
+// tasks finish, waiting briefly until serveDashboard has recorded it. A nil
+// return means the tasks never started within the budget.
+func (ds *DashboardServer) StartupCompletion(timeout time.Duration) <-chan struct{} {
+	deadline := time.Now().Add(timeout)
+	for {
+		ds.lifecycleMu.Lock()
+		done := ds.startupDone
+		ds.lifecycleMu.Unlock()
+		if done != nil || !time.Now().Before(deadline) {
+			return done
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 }

@@ -29,9 +29,17 @@ var (
 	memoryVaultDirs = map[string]string{} // project hash → vault dir
 )
 
-// MemoryEngine returns the lazily-built engine (nil when storage is absent).
+// MemoryEngine returns the lazily-built engine (nil when storage is absent or
+// the server is shutting down — constructing one over a closed store is what
+// left "database is closed" warnings and vault writes racing test cleanup).
 func (ds *DashboardServer) MemoryEngine() *memory.Engine {
 	if ds.Store == nil {
+		return nil
+	}
+	ds.lifecycleMu.Lock()
+	stopping := ds.lifecycleStopping || ds.shutdownStarted
+	ds.lifecycleMu.Unlock()
+	if stopping {
 		return nil
 	}
 	ds.memoryOnce.Do(func() {
@@ -345,9 +353,26 @@ func (ds *DashboardServer) apiMemoryLint(c *gin.Context) {
 // sync, spool drain and (hourly) lifecycle decay. All bounded, all skippable
 // when the engine is absent.
 func (ds *DashboardServer) runMemoryMaintenance() {
+	// Track from the very start so shutdown can wait for this goroutine
+	// before the store and the test environment disappear underneath it.
+	ds.memoryMaintWG.Add(1)
+	defer ds.memoryMaintWG.Done()
+	ds.lifecycleMu.Lock()
+	stopping := ds.lifecycleStopping || ds.shutdownStarted
+	lifecycleCtx := ds.lifecycleCtx
+	ds.lifecycleMu.Unlock()
+	if stopping {
+		return
+	}
 	engine := ds.MemoryEngine()
 	if engine == nil {
 		return
+	}
+	// Cancellation derives from the lifecycle context: Shutdown cancels it,
+	// so an in-flight pass aborts instead of writing after teardown.
+	ctx := context.Background()
+	if lifecycleCtx != nil {
+		ctx = lifecycleCtx
 	}
 	ds.memoryMaintMu.Lock()
 	defer ds.memoryMaintMu.Unlock()
@@ -356,17 +381,17 @@ func (ds *DashboardServer) runMemoryMaintenance() {
 	if ds.memoryMaintCancel != nil {
 		ds.memoryMaintCancel()
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	maintCtx, cancel := context.WithCancel(ctx)
 	ds.memoryMaintCancel = cancel
 	project := ds.defaultStatusProject()
 	pid := ds.projectHashForPath(project)
 	if pid == "" {
 		return
 	}
-	if _, err := engine.Sync(ctx, pid); err != nil {
+	if _, err := engine.Sync(maintCtx, pid); err != nil {
 		log.Warn("memory sync failed", log.Fields{"error": err.Error()})
 	}
-	if _, err := engine.ProcessSpool(ctx, func(p string) string { return ds.projectHashForPath(p) }, 16); err != nil {
+	if _, err := engine.ProcessSpool(maintCtx, func(p string) string { return ds.projectHashForPath(p) }, 16); err != nil {
 		log.Warn("memory spool drain failed", log.Fields{"error": err.Error()})
 	}
 	if now := time.Now().Unix(); now-ds.memoryLastDecay > 3600 {

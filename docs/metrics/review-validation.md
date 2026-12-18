@@ -136,8 +136,36 @@ list implementation only covered `/proc`, so macOS could never find the
 session (real bug, now fixed with `ps -axww -o pid=,comm=`). The fixture is now
 a deterministic helper process (a copy of the test binary that exits only when
 terminated) whose exit state and output are part of the failure message.
-A separate `cmd/dwyt/cli/root` failure under the race jobs
-(`TestStopDaemonProcessScopesLegacyDaemonToInstallation`, "start-time token
-changed") is PID-record reuse under runner load in a fixture this change did
-not touch; it passes locally with `-race -shuffle=on -count=3` and is watched
-on the re-run.
+The second pipeline run surfaced three more issues, two of them fixed here:
+
+- **Real race, pre-existing but exposed** — `startupDone` was written by the
+  serveDashboard goroutine and read by tests and Shutdown without
+  synchronization. Assignment now happens under the lifecycle lock with a
+  `StartupCompletion` accessor that waits for it.
+- **Regression from this branch** — memory maintenance rode detached poll
+  goroutines with no lifecycle awareness: it built the engine over a closed
+  store ("database is closed") and wrote the vault while a test TempDir was
+  being removed ("directory not empty"). Maintenance now only spawns while the
+  lifecycle is serving, derives its context from the lifecycle (cancelled on
+  shutdown), and Shutdown waits (bounded) for in-flight passes before the
+  store closes.
+- **Recurring runner-load flake, not yet fixed** — the `daemon_cleanup` tests
+  in `cmd/dwyt/cli/root` (added by this branch) rely on real PIDs recorded for
+  `/bin/cat` and `sleep` fixtures. Under CI load the runner churns PIDs: the
+  stop path correctly refused a reused identity ("start-time token changed")
+  and macOS reported EPERM signaling a reused pid, failing
+  `TestStopDaemonProcessStopsTrackedProcessTree` and
+  `TestStopDaemonProcessScopesLegacyDaemonToInstallation`. The stop behavior
+  itself is the safe-by-design contract; the fixtures need PID-independent
+  identity (helper-process pattern) and will be hardened if the re-run still
+  shows them.
+
+A third pipeline issue was a deadlock introduced while fixing the race above:
+`startBackgroundReconciliation` gained an internal `lifecycleMu.Lock()`, but
+its only caller — `serveDashboard` — invokes it while already holding that
+mutex (by contract, "every Add happens while lifecycleMu is held"), and
+`sync.Mutex` is not reentrant, so every server start hung and the CI race jobs
+timed out. The function now documents the caller-held-lock contract and
+assigns without re-locking; locally both heavy packages (internal/server and
+cmd/dwyt/cli/root) complete under `-race` in about two minutes again, and the
+full suite passes with 991 tests/subtests.
