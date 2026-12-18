@@ -22,8 +22,14 @@ func EnsureGitignoreBlock(projectPath string) error {
 	}
 
 	content := string(data)
+	// Match the file's existing line endings: on Windows (core.autocrlf=true) the
+	// checkout is CRLF, and an LF block leaves the file "mixed" and git-dirty.
+	nl, block := "\n", gitignoreManagedBlock
+	if strings.Contains(content, "\r\n") {
+		nl, block = "\r\n", strings.ReplaceAll(gitignoreManagedBlock, "\n", "\r\n")
+	}
 	if hasGitignoreBlock(content) {
-		newContent := updateGitignoreBlock(content)
+		newContent := updateGitignoreBlock(content, block)
 		if newContent == content {
 			return nil
 		}
@@ -32,13 +38,13 @@ func EnsureGitignoreBlock(projectPath string) error {
 
 	separator := ""
 	if strings.TrimSpace(content) != "" {
-		if !strings.HasSuffix(content, "\n") {
-			separator = "\n\n"
-		} else if !strings.HasSuffix(content, "\n\n") {
-			separator = "\n"
+		if !strings.HasSuffix(content, nl) {
+			separator = nl + nl
+		} else if !strings.HasSuffix(content, nl+nl) {
+			separator = nl
 		}
 	}
-	newContent := content + separator + gitignoreManagedBlock
+	newContent := content + separator + block
 	return os.WriteFile(gitignorePath, []byte(newContent), 0644)
 }
 
@@ -46,7 +52,7 @@ func hasGitignoreBlock(content string) bool {
 	return strings.Contains(content, gitignoreStartMarker) && strings.Contains(content, gitignoreEndMarker)
 }
 
-func updateGitignoreBlock(content string) string {
+func updateGitignoreBlock(content, block string) string {
 	var result strings.Builder
 	result.Grow(len(content))
 
@@ -71,7 +77,7 @@ func updateGitignoreBlock(content string) string {
 		}
 
 		result.WriteString(content[offset:startIdx])
-		result.WriteString(gitignoreManagedBlock)
+		result.WriteString(block)
 		offset = endIdx
 	}
 

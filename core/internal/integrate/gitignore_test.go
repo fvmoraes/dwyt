@@ -261,3 +261,36 @@ func readTestFile(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+func TestEnsureGitignoreBlock_KeepsCRLFFile(t *testing.T) {
+	projectPath := t.TempDir()
+	path := filepath.Join(projectPath, ".gitignore")
+	crlfBlock := strings.ReplaceAll(gitignoreManagedBlock, "\n", "\r\n")
+
+	// Append to a CRLF file: no bare LF may be introduced.
+	writeTestFile(t, path, ".env\r\nbin/\r\n")
+	if err := EnsureGitignoreBlock(projectPath); err != nil {
+		t.Fatal(err)
+	}
+	want := ".env\r\nbin/\r\n\r\n" + crlfBlock
+	if got := readTestFile(t, path); got != want {
+		t.Fatalf("append: got %q, want %q", got, want)
+	}
+
+	// Rerun is a no-op.
+	if err := EnsureGitignoreBlock(projectPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTestFile(t, path); got != want {
+		t.Fatalf("rerun changed file: %q", got)
+	}
+
+	// An LF block left by older versions in a CRLF file is normalized.
+	writeTestFile(t, path, ".env\r\n"+gitignoreManagedBlock+"bin/\r\n")
+	if err := EnsureGitignoreBlock(projectPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTestFile(t, path); got != ".env\r\n"+crlfBlock+"bin/\r\n" {
+		t.Fatalf("normalize: got %q", got)
+	}
+}
