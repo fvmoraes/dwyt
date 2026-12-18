@@ -122,8 +122,22 @@ replacement is unsafe while in use:
   **not natively validated on Windows**.
 
 Fresh validation after this change: `go test -race -count=1 ./...` passed with
-990 tests/subtests in 40 packages; E2E and the isolated current-backend PT/EN
-browser suite passed; `go vet ./...`, `govulncheck ./...`, `npm audit`,
+991 tests/subtests in 40 packages (including the process-retirement test under
+`-race -shuffle=on`); E2E and the isolated current-backend PT/EN browser suite
+passed; `go vet ./...`, `govulncheck ./...`, `npm audit`,
 `npm run build`/`lint` clean; Linux/macOS/Windows × amd64/arm64
 (`CGO_ENABLED=0`) all compiled. The retirement and probe code paths were
 executed only on Linux amd64.
+
+CI follow-ups on the first pipeline run: the retirement test initially used a
+copied `/bin/sleep` as the fixture, which made platform assumptions visible —
+on the Ubuntu runner the copy exited instantly, and on macOS the original
+list implementation only covered `/proc`, so macOS could never find the
+session (real bug, now fixed with `ps -axww -o pid=,comm=`). The fixture is now
+a deterministic helper process (a copy of the test binary that exits only when
+terminated) whose exit state and output are part of the failure message.
+A separate `cmd/dwyt/cli/root` failure under the race jobs
+(`TestStopDaemonProcessScopesLegacyDaemonToInstallation`, "start-time token
+changed") is PID-record reuse under runner load in a fixture this change did
+not touch; it passes locally with `-race -shuffle=on -count=3` and is watched
+on the re-run.

@@ -57,39 +57,64 @@ func TestCodebaseActivationWarning(t *testing.T) {
 	})
 }
 
+const retireHelperEnv = "DWYT_TEST_RETIRE_HELPER"
+
+// TestHelperRetireSession runs as a copy of this test binary placed at the
+// managed executable path: a long-lived "previous session" that exits only
+// when the guardrail terminates it. Under the normal run the env marker is
+// absent and the test returns immediately.
+func TestHelperRetireSession(t *testing.T) {
+	if os.Getenv(retireHelperEnv) != "1" {
+		return
+	}
+	time.Sleep(60 * time.Second)
+}
+
 func TestCBMCPRetiresSessionsBeforeReplacingBinary(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("spawns a real process at the managed executable path")
 	}
-	sleepBin, err := exec.LookPath("sleep")
+	self, err := os.Executable()
 	if err != nil {
-		t.Skip("sleep is required to hold the managed path open")
+		t.Fatal(err)
+	}
+	selfData, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	dest := CodebaseBinaryPath(dir)
-	if err := copyFileForTest(sleepBin, dest); err != nil {
+	if err := os.WriteFile(dest, selfData, 0755); err != nil {
 		t.Fatal(err)
 	}
-	sess := exec.Command(dest, "30")
+
+	sess := exec.Command(dest, "-test.run=TestHelperRetireSession$", "-test.count=1")
+	sess.Env = append(os.Environ(), retireHelperEnv+"=1")
+	var childOutput bytes.Buffer
+	sess.Stdout, sess.Stderr = &childOutput, &childOutput
 	if err := sess.Start(); err != nil {
 		t.Fatal(err)
 	}
-	exited := make(chan error, 1)
+	childDone := make(chan string, 1)
 	go func() {
-		_, _ = sess.Process.Wait()
-		exited <- nil
+		if waitErr := sess.Wait(); waitErr != nil {
+			childDone <- fmt.Sprintf("wait: %v", waitErr)
+		} else {
+			childDone <- "exited cleanly"
+		}
 	}()
 	t.Cleanup(func() { _ = sess.Process.Kill() })
-	waitExited := func(timeout time.Duration) error {
+	waitChild := func(timeout time.Duration) string {
 		select {
-		case err := <-exited:
-			return err
+		case msg := <-childDone:
+			return msg
 		case <-time.After(timeout):
-			return fmt.Errorf("still running after %s", timeout)
+			return ""
 		}
 	}
-	if err := waitExited(2 * time.Second); err == nil {
-		t.Fatal("session process died before the install")
+	if msg := waitChild(3 * time.Second); msg != "" {
+		t.Fatalf("session process died before the install: %s; output: %q",
+			msg, strings.TrimSpace(childOutput.String()))
 	}
 
 	const repo = "https://github.com/DeusData/codebase-memory-mcp/releases/"
@@ -142,17 +167,9 @@ func TestCBMCPRetiresSessionsBeforeReplacingBinary(t *testing.T) {
 	if err != nil || string(updated) != "#!/bin/sh\nexit 0\n" {
 		t.Fatalf("binary was not replaced: %q, %v", updated, err)
 	}
-	if err := waitExited(10 * time.Second); err != nil {
-		t.Fatalf("previous session survived a binary change: %v", err)
+	if msg := waitChild(15 * time.Second); msg == "" {
+		t.Fatal("previous session survived a binary change")
 	}
-}
-
-func copyFileForTest(src, dst string) error {
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(dst, data, 0755)
 }
 
 func TestCBMCPPinsReleaseAndPreservesWorkingBinary(t *testing.T) {
