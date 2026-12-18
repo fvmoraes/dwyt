@@ -2,6 +2,29 @@
 
 This guide explains how to run and write tests for DWYT.
 
+## Native Memory Engine (Phase A)
+
+```bash
+go test ./internal/memory            # engine: capture, sanitizer, dedup, FTS, lifecycle, lint
+go test ./internal/memory -run TestRetrievalQuality -v   # recall@k / MRR quality gates
+go test -bench 'Retrieve|HashEmbed' ./internal/memory    # latency benchmarks
+dwyt memory ingest < event.json      # offline hook ingestion (agent hooks call this)
+dwyt memory spool                    # inspect pending spool events
+```
+
+The dashboard UI suite (`core/web/test/dashboard.mjs`) covers PT/EN across
+five viewports, collapsed cards, keyboard navigation and accessibility scans.
+To build the current backend and run the suite against its embedded frontend
+with a disposable profile and loopback ports, run from `core/`:
+
+```bash
+DWYT_UI_TEST=1 go test -tags=integration ./test -run '^TestDashboardUI$' -count=1 -v
+```
+
+Install the web test dependencies and a Playwright browser first. Set
+`CHROME_CHANNEL=chrome` to use an installed Chrome; `DWYT_SCREENSHOTS` selects
+an optional screenshot output directory. The test never uses the user's daemon.
+
 ## Test memory in Obsidian
 
 Before changing or running relevant validations, consult the project's
@@ -56,7 +79,9 @@ go test ./internal/server -v -tags=integration
 
 ### 3. E2E tests
 
-The complete system, end to end.
+Linux and macOS: the integration test builds an isolated binary with temporary
+loopback ports, HOME, DWYT_HOME, PATH and projects. It stops only its own child
+processes. No external installer, browser or running dashboard is required.
 
 **Run:**
 ```bash
@@ -70,7 +95,8 @@ cd core
 - Project switching
 - Brain isolation between projects
 - State persistence across restarts
-- All API endpoints
+- Health, state, setup, projects and metrics endpoints
+- Reinstallation, CRLF `.gitignore` stability and MCP stdio retrieval
 
 ---
 

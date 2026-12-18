@@ -241,7 +241,7 @@ func TestConfigureMCPSyncsSupportedClients(t *testing.T) {
 
 	var opencode map[string]interface{}
 	readJSONFile(t, filepath.Join(projectPath, "opencode.json"), &opencode)
-	assertRegistryServerMap(t, filepath.Join(projectPath, "opencode.json"), opencode, "mcp")
+	assertRegistryServerMap(t, filepath.Join(projectPath, "opencode.json"), opencode["mcp"].(map[string]any), "servers")
 
 	codex, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
 	if err != nil {

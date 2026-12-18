@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/fvmoraes/dwyt/internal/db"
@@ -133,10 +134,83 @@ func (ds *DashboardServer) apiTelemetrySummary(c *gin.Context) {
 	if ds.Housekeeper != nil {
 		payload["housekeeper"] = ds.Housekeeper.HousekeeperStatus()
 	}
-	if pb := ds.projectObsidian(); pb != nil {
+	if pb := ds.projectObsidian(); pb != nil && projectID == db.HashPath(pb.ProjectPath) {
 		payload["brain"] = pb.Health()
 	}
 	c.JSON(http.StatusOK, payload)
+}
+
+// timeseriesBuckets fixes the chart resolution. 36 spans keep bars readable on
+// narrow screens while still separating activity in a 7-day window.
+const timeseriesBuckets = 36
+
+// apiTelemetryTimeseries serves the real activity series behind the overview
+// chart: reported input tokens from the request ledger and recorded savings
+// deltas from the project metric ledger, bucketed over the selected window.
+// "all" charts the last 30 days so a lifetime series stays readable; nothing
+// is interpolated — a bucket without events is a true zero.
+func (ds *DashboardServer) apiTelemetryTimeseries(c *gin.Context) {
+	projectID, err := ds.telemetryProjectID(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "path": c.Query("path")})
+		return
+	}
+	since, window := windowFor(c.Query("window"))
+	// Include the current second: ledger events recorded moments before this
+	// request share its timestamp after unix truncation.
+	now := time.Now().Add(time.Second)
+	if window == "all" {
+		since = now.Add(-30 * 24 * time.Hour)
+	}
+	type point struct {
+		T        int64  `json:"t"`
+		Input    int64  `json:"input"`
+		Saved    int64  `json:"saved"`
+		Requests int    `json:"requests"`
+		Note     string `json:"note,omitempty"`
+	}
+	points := make([]point, timeseriesBuckets)
+	end := now
+	span := end.Sub(since)
+	width := span / time.Duration(timeseriesBuckets)
+	for i := range points {
+		points[i].T = since.Add(time.Duration(i) * width).Unix()
+	}
+	if ds.Telemetry != nil && projectID != "" {
+		input, requests, err := ds.Telemetry.InputSeries(projectID, since, end, timeseriesBuckets)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		for i := range input {
+			points[i].Input = input[i]
+			points[i].Requests = requests[i]
+		}
+	} else if ds.Telemetry == nil {
+		for i := range points {
+			points[i].Note = "telemetry not initialized"
+		}
+	}
+	if ds.Store != nil && projectID != "" {
+		saved, err := ds.Store.SavedSeries(projectID, since.Unix(), end.Unix(), timeseriesBuckets)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		for i := range saved {
+			points[i].Saved = saved[i]
+		}
+	} else if ds.Store == nil {
+		for i := range points {
+			points[i].Note = strings.TrimPrefix(points[i].Note+"; ", "; ") + "metric ledger unavailable"
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"window":      window,
+		"bucket_secs": int64(width.Seconds()),
+		"buckets":     timeseriesBuckets,
+		"points":      points,
+	})
 }
 
 // cacheCapabilityView is the dashboard's view of how much control DWYT actually

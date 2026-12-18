@@ -31,11 +31,7 @@ function Boot() {
   }, [navigate, searchParams, hasFrom])
 
   if (screen === 'loading') {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <span className="text-sm text-[#7f849c]">Iniciando DWYT...</span>
-      </div>
-    )
+    return <div className="boot">Iniciando DWYT...</div>
   }
 
   return <SetupWizard />

@@ -13,24 +13,19 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children?: ReactNode
 }
 
-const variantStyles: Record<Variant, { bg: string; color: string; border: string; hoverBg: string }> = {
-  // Primary actions carry the Catppuccin Yellow accent with dark, high-contrast text.
-  primary:   { bg: 'var(--accent)', color: 'var(--on-accent)', border: 'rgba(249, 226, 175, 0.55)', hoverBg: 'var(--ctp-rosewater)' },
-  secondary: { bg: 'rgba(69, 71, 90, 0.45)', color: 'var(--text)', border: 'rgba(203, 166, 247, 0.14)', hoverBg: 'rgba(88, 91, 112, 0.55)' },
-  success:   { bg: 'rgba(166, 227, 161, 0.12)', color: 'var(--green)', border: 'rgba(166, 227, 161, 0.35)', hoverBg: 'rgba(166, 227, 161, 0.18)' },
-  danger:    { bg: 'rgba(243, 139, 168, 0.12)', color: 'var(--red)', border: 'rgba(243, 139, 168, 0.35)', hoverBg: 'rgba(243, 139, 168, 0.18)' },
-  ghost:     { bg: 'transparent', color: 'var(--muted)', border: 'transparent', hoverBg: 'rgba(203, 166, 247, 0.08)' },
-  icon:      { bg: 'transparent', color: 'var(--muted)', border: 'transparent', hoverBg: 'rgba(203, 166, 247, 0.08)' },
+const variantClass: Record<Variant, string> = {
+  primary: 'btn-primary',
+  secondary: '',
+  success: 'btn-success',
+  danger: 'btn-danger',
+  ghost: 'btn-ghost',
+  icon: 'btn-ghost icon-btn',
 }
 
-const sizeStyles = {
-  xs: { padding: '3px 7px', fontSize: 12, borderRadius: 4 },
-  sm: { padding: '5px 10px', fontSize: 13, borderRadius: 5 },
-  md: { padding: '7px 14px', fontSize: 15, borderRadius: 6 },
-}
+const sizeClass = { xs: ' btn-xs', sm: '', md: '' }
 
 export default function Button({
-  variant = 'primary',
+  variant = 'secondary',
   label,
   icon,
   size = 'sm',
@@ -42,9 +37,6 @@ export default function Button({
   onClick,
   ...props
 }: ButtonProps) {
-  const v = variantStyles[variant]
-  const sz = sizeStyles[size]
-
   // Auto-lock: when the click handler returns a Promise (an async action /
   // network request), disable the button and show a loading state until it
   // settles. This prevents duplicate submissions from multiple clicks and
@@ -70,35 +62,10 @@ export default function Button({
       title={title || label}
       aria-label={label || title}
       aria-busy={isLoading}
-      style={{
-        background: v.bg,
-        color: v.color,
-        border: `1px solid ${v.border}`,
-        borderRadius: sz.borderRadius,
-        fontSize: sz.fontSize,
-        padding: icon && !label ? '3px 6px' : sz.padding,
-        fontWeight: 600,
-        cursor: isDisabled ? 'default' : 'pointer',
-        opacity: isDisabled ? (isLoading ? 0.6 : 0.38) : 1,
-        transition: 'background 0.12s, border-color 0.12s, opacity 0.12s',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
-        lineHeight: 1.4,
-        ...style,
-      }}
-      onMouseEnter={e => {
-        if (!isDisabled) {
-          (e.currentTarget as HTMLButtonElement).style.background = v.hoverBg
-        }
-      }}
-      onMouseLeave={e => {
-        if (!isDisabled) {
-          (e.currentTarget as HTMLButtonElement).style.background = v.bg
-        }
-      }}
+      className={variantClass[variant] + sizeClass[size]}
+      style={style}
     >
-      {isLoading ? '...' : icon ? <span style={{ fontSize: sz.fontSize + 2 }}>{icon}</span> : null}
+      {isLoading ? '···' : icon ? <span aria-hidden="true">{icon}</span> : null}
       {label ? <span>{label}</span> : null}
       {children}
     </button>

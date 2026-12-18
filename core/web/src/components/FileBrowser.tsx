@@ -34,53 +34,48 @@ export default function FileBrowser({ onSelect, selected, initialPath }: Props) 
   const crumbs = currentPath.split('/').filter(Boolean)
 
   return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', fontSize: 13 }}>
+    <div className="fb">
       {/* Breadcrumb */}
-      <div style={{ background: 'var(--ctp-mantle)', padding: '4px 8px', display: 'flex', alignItems: 'center', gap: 2, overflowX: 'auto', borderBottom: '1px solid var(--border)' }}>
-        <button onClick={() => navigateTo('/')} style={{ background: 'transparent', border: 'none', color: 'var(--blue)', padding: '0 2px', fontSize: 13, cursor: 'pointer' }}>/</button>
+      <div className="fb-crumbs">
+        <button onClick={() => navigateTo('/')} aria-label="/">/</button>
         {crumbs.map((part, i) => {
           const path = '/' + crumbs.slice(0, i + 1).join('/')
           return (
             <span key={path} style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-              <span style={{ color: 'var(--muted)' }}>/</span>
-              <button onClick={() => navigateTo(path)} style={{ background: 'transparent', border: 'none', color: 'var(--blue)', padding: '0 2px', fontSize: 13, cursor: 'pointer' }}>{part}</button>
+              <span style={{ color: 'var(--text-3)' }}>/</span>
+              <button onClick={() => navigateTo(path)}>{part}</button>
             </span>
           )
         })}
-        {loading && <span style={{ marginLeft: 4, color: 'var(--yellow)', fontSize: 12 }}>...</span>}
+        {loading && <span style={{ marginLeft: 6, color: 'var(--yellow)', fontSize: 11 }}>···</span>}
       </div>
 
       {/* Toolbar */}
-      <div style={{ background: 'var(--card)', padding: '4px 8px', display: 'flex', alignItems: 'center', gap: 6, borderBottom: '1px solid var(--border)' }}>
-        <button onClick={goUp} style={{ fontSize: 12, padding: '2px 7px' }}>{t.goUp}</button>
-        <span style={{ fontSize: 12, color: 'var(--muted)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentPath}</span>
-        <button className="primary" style={{ fontSize: 12, padding: '2px 8px', flexShrink: 0 }} onClick={() => onSelect(currentPath)}>{t.selectDir}</button>
+      <div className="fb-toolbar">
+        <button className="btn-xs" onClick={goUp}>{t.goUp}</button>
+        <span className="mono" style={{ fontSize: 11, color: 'var(--text-3)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentPath}</span>
+        <button className="btn-primary btn-xs" onClick={() => onSelect(currentPath)}>{t.selectDir}</button>
       </div>
 
       {/* Listing */}
-      <div style={{ maxHeight: 180, overflowY: 'auto' }}>
+      <div className="fb-list">
         {loading && entries.length === 0 ? (
-          <div style={{ padding: 10, fontSize: 13, color: 'var(--muted)' }}>{t.loading}</div>
+          <div style={{ padding: 10, fontSize: 12, color: 'var(--text-3)' }}>{t.loading}</div>
         ) : entries.length === 0 ? (
-          <div style={{ padding: 10, fontSize: 13, color: 'var(--muted)' }}>—</div>
+          <div style={{ padding: 10, fontSize: 12, color: 'var(--text-3)' }}>—</div>
         ) : entries.map(entry => (
-          <div key={entry.path}
+          <button
+            key={entry.path}
+            className="fb-item"
             onClick={() => handleClick(entry)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 6,
-              padding: '4px 8px', cursor: 'pointer', fontSize: 13,
-              borderBottom: '1px solid var(--ctp-surface0)',
-              background: selected === entry.path ? 'var(--ctp-surface1)' : 'transparent',
-              color: selected === entry.path ? 'var(--blue)' : 'var(--text)',
-            }}
+            aria-current={selected === entry.path || undefined}
           >
-            <span style={{ fontSize: 12, width: 14, textAlign: 'center' }}>{entry.is_dir ? '📁' : '📄'}</span>
-            <span style={{ flex: 1, fontWeight: selected === entry.path ? 600 : 400 }}>{entry.name}</span>
-            {entry.is_dir && <span style={{ color: 'var(--muted)', fontSize: 12 }}>▸</span>}
-          </div>
+            <span aria-hidden="true" style={{ fontSize: 11, width: 14, textAlign: 'center' }}>{entry.is_dir ? '🗂' : '▤'}</span>
+            <span style={{ flex: 1, fontWeight: selected === entry.path ? 600 : 450, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.name}</span>
+            {entry.is_dir && <span aria-hidden="true" style={{ color: 'var(--text-3)', fontSize: 10 }}>▶</span>}
+          </button>
         ))}
       </div>
     </div>
   )
 }
-

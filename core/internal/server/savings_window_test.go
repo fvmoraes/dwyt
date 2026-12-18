@@ -18,9 +18,9 @@ func TestNormalizeSavingsDerivesWithoutBaseline(t *testing.T) {
 	if saved, without := normalizeSavings(&ToolDetail{TokensSaved: 100, WithoutDWYTTokens: 250}); saved != 100 || without != 250 {
 		t.Fatalf("explicit without: saved=%d without=%d, want 100/250", saved, without)
 	}
-	// no signal -> 2x fallback
-	if _, without := normalizeSavings(&ToolDetail{TokensSaved: 100}); without != 200 {
-		t.Fatalf("fallback without=%d, want 200", without)
+	// Savings alone cannot establish a 50% reduction or any other baseline.
+	if saved, without := normalizeSavings(&ToolDetail{TokensSaved: 100}); saved != 100 || without != 0 {
+		t.Fatalf("unsupported baseline: got %d/%d, want 100/0", saved, without)
 	}
 	// no savings -> zero
 	if saved, without := normalizeSavings(&ToolDetail{}); saved != 0 || without != 0 {

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Lang, Strings } from './i18n'
 import { T } from './i18n'
 
@@ -11,8 +11,9 @@ const Ctx = createContext<LangCtx>({
 })
 
 export function LangProvider({ children }: { children: ReactNode }) {
-  const stored = (localStorage.getItem('dwyt-lang') as Lang) || 'en'
+  const stored = localStorage.getItem('dwyt-lang') === 'pt' ? 'pt' : 'en'
   const [lang, setLang] = useState<Lang>(stored)
+  useEffect(() => { document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en' }, [lang])
 
   function toggle() {
     const next: Lang = lang === 'en' ? 'pt' : 'en'

@@ -1,6 +1,6 @@
 import type { StatusPayload } from './types'
 
-const API = 'http://localhost:2737/api'
+const API = '/api'
 
 async function jsonOrThrow(r: Response) {
   const body = await r.json()
@@ -533,12 +533,68 @@ export async function getNetSavings(window = '6h', projectPath?: string): Promis
   return parseJSON(r) as Promise<NetSavingsReport>
 }
 
+// ── Activity timeseries ──────────────────────────────────────────────────────
+// Real ledger buckets behind the overview chart. A zero bucket means "nothing
+// recorded in that span" — the UI renders absence as absence, never as data.
+export interface TimeseriesPoint {
+  t: number
+  input: number
+  saved: number
+  requests: number
+  note?: string
+}
+
+export interface Timeseries {
+  window: string
+  bucket_secs: number
+  buckets: number
+  points: TimeseriesPoint[]
+}
+
+export async function getTimeseries(window = '6h', projectPath?: string): Promise<Timeseries> {
+  const r = await fetch(`${API}/telemetry/timeseries${telemetryQuery(window, projectPath)}`)
+  return parseJSON(r) as Promise<Timeseries>
+}
+
+// ── Native Memory Engine (Phase A) ──────────────────────────────────────────
+export interface MemoryEngineStats {
+  total: number
+  by_state: Record<string, number>
+  by_category: Record<string, number>
+  captures_auto: number
+  queries_lexical: number
+  queries_semantic: number
+  handoffs: number
+  consolidations: number
+  duplicates_found: number
+  retrieve_p50_ms: number
+  last_briefing_tokens: number
+  spool_pending: number
+  messages_open: number
+  storage_bytes: number
+  semantic_enabled: boolean
+  embed_model: string
+  dreaming: string
+  graph_edges: number
+}
+export interface MemoryStatsPayload {
+  available: boolean
+  reason?: string
+  stats?: MemoryEngineStats
+}
+
+export async function getMemoryStats(projectPath: string): Promise<MemoryStatsPayload> {
+  const r = await fetch(`${API}/memory/stats?${new URLSearchParams({ project: projectPath })}`)
+  return parseJSON(r) as Promise<MemoryStatsPayload>
+}
+
 // ── Session summary ──────────────────────────────────────────────────────────
 // The per-sitting view: what this project's current activity session saved and
 // how the observed LLM conversation flowed (tokens/s, models). Sessions are
 // activity spans separated by a 30-minute inactivity gap by default.
 
 export interface SessionModel {
+  provenance?: MetricProvenance
   model: string
   variant?: string
   effort?: string
@@ -550,6 +606,7 @@ export interface SessionModel {
 }
 
 export interface SessionLLM {
+  provenance?: MetricProvenance
   available: boolean
   reason?: string
   requests: number
@@ -564,6 +621,7 @@ export interface SessionLLM {
 }
 
 export interface PreviousSession {
+  provenance?: MetricProvenance
   started_at: string
   last_activity: string
   duration_secs: number
@@ -578,6 +636,7 @@ export interface SessionSummary {
   gap_minutes?: number
   session?: { started_at: string; last_activity: string; duration_secs: number }
   savings?: {
+    provenance?: MetricProvenance
     tokens_saved: number
     without_dwyt_tokens: number
     with_dwyt_tokens: number

@@ -67,6 +67,7 @@ type SystemStatus struct {
 }
 
 type RTKMetrics struct {
+	TotalInput    int64   `json:"total_input,omitempty"`
 	TotalCommands int64   `json:"total_commands"`
 	TokensSaved   int64   `json:"tokens_saved"`
 	PctSaved      float64 `json:"pct_saved"`
@@ -408,11 +409,33 @@ func GetRTKMetricsForPath(dwytBin, projectPath string) *RTKMetrics {
 }
 
 func GetRTKMetricsForPathBinary(bin, projectPath string) *RTKMetrics {
-	if _, err := os.Stat(bin); err != nil {
+	if _, err := os.Stat(bin); err != nil || projectPath == "" {
 		return nil
 	}
 
-	// Check if RTK is initialized in this project
+	// Current RTK records the cwd in its database; a .rtk directory is not
+	// required. JSON preserves exact counts including a measured zero.
+	if raw, err := commandOutputInDir(projectPath, bin, "gain", "--format", "json", "--project"); err == nil {
+		var result struct {
+			Summary struct {
+				Commands *int64 `json:"total_commands"`
+				Input    *int64 `json:"total_input"`
+				Saved    *int64 `json:"total_saved"`
+			} `json:"summary"`
+		}
+		if json.Unmarshal(raw, &result) == nil {
+			s := result.Summary
+			if s.Commands == nil || s.Input == nil || s.Saved == nil || *s.Input < 0 || *s.Commands < 0 || *s.Saved < 0 || *s.Saved > *s.Input {
+				return nil
+			}
+			m := &RTKMetrics{TotalCommands: *s.Commands, TotalInput: *s.Input, TokensSaved: *s.Saved}
+			if m.TotalInput > 0 {
+				m.PctSaved = 100 * float64(m.TokensSaved) / float64(m.TotalInput)
+			}
+			return m
+		}
+	}
+	// Older project-local text format.
 	if _, err := os.Stat(filepath.Join(projectPath, ".rtk")); err != nil {
 		return nil // RTK not initialized in this project
 	}

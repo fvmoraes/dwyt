@@ -37,10 +37,11 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
   }, [onProjectsLoaded])
 
   useEffect(() => {
-    loadProjects()
+    if (open) void loadProjects()
   }, [open, loadProjects])
 
-  // Close the per-project menu when clicking anywhere outside it.
+  // Close the per-project menu when clicking anywhere outside it, and the
+  // drawer itself on Escape.
   useEffect(() => {
     if (!menuFor) return
     const close = () => setMenuFor(null)
@@ -48,10 +49,17 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
     return () => window.removeEventListener('click', close)
   }, [menuFor])
 
+  useEffect(() => {
+    if (!open) return
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') onToggle(false) }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [open, onToggle])
+
   async function switchTo(path: string) {
     setSwitching(path)
     try {
-      const r = await fetch('http://localhost:2737/api/project/switch', {
+      const r = await fetch('/api/project/switch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path }),
@@ -86,39 +94,28 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
   return (
     <>
       <button
+        className="sidebar-toggle"
         onClick={() => onToggle(!open)}
-        style={{
-          position: 'fixed', top: 4, left: 4, zIndex: 1001,
-          width: 26, height: 26,
-          background: 'var(--card)', border: '1px solid var(--border)',
-          borderRadius: 5, padding: 0, cursor: 'pointer',
-          color: 'var(--text)', fontSize: 15, lineHeight: '26px',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          transition: 'left 0.2s ease',
-        }}
+        aria-controls="projects"
+        aria-expanded={open}
+        aria-label={"☰ " + t.allRepos}
       >
         {open ? '✕' : '☰'}
       </button>
 
       {open && (
-        <div onClick={() => onToggle(false)}
-          style={{ position: 'fixed', inset: 0, zIndex: 998, background: 'rgba(0,0,0,0.3)' }} />
+        <button className="sidebar-scrim" aria-label={t.allRepos} onClick={() => onToggle(false)} />
       )}
 
-      <div style={{
-        position: 'fixed', top: 0, left: 0, bottom: 0, zIndex: 999,
-        width: 270, background: 'var(--bg)', borderRight: '1px solid var(--border)',
-        transform: open ? 'translateX(0)' : 'translateX(-100%)',
-        transition: 'transform 0.2s ease',
-        padding: '40px 12px 12px', overflowY: 'auto',
-      }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
-          Projects ({projects.length})
+      <nav id="projects" aria-label={t.allRepos} data-open={open} inert={!open} className="sidebar">
+        <div className="section-title" style={{ padding: '0 4px 10px' }}>
+          <span>{t.allRepos}</span>
+          <span className="section-meta num">{projects.length}</span>
         </div>
 
         {projects.length === 0 && (
-          <div style={{ fontSize: 12, color: 'var(--muted)', padding: '6px 0' }}>
-            No projects yet. Run <code style={{ color: 'var(--accent)' }}>dwyt .</code> in a directory.
+          <div style={{ fontSize: 12, color: 'var(--text-3)', padding: '6px 4px' }}>
+            {t.noProjectsHint}
           </div>
         )}
 
@@ -128,86 +125,62 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
           const isRemoving = removing === p.path
           const menuOpen = menuFor === p.id
           return (
-          <div key={p.id}
-            style={{
-              padding: '6px 8px', borderRadius: 5, marginBottom: 3,
-              background: isActive ? 'rgba(203,166,247,0.13)' : 'transparent',
-              border: isActive ? '1px solid rgba(203,166,247,0.25)' : '1px solid transparent',
-              opacity: isSwitching || isRemoving ? 0.6 : 1,
-              position: 'relative',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <div
-                onClick={() => !isSwitching && !isRemoving && switchTo(p.path)}
-                style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 1, minWidth: 0, cursor: isSwitching || isRemoving ? 'wait' : 'pointer' }}
-              >
-                <span style={{ fontSize: 14 }}>{isRemoving ? '🗑️' : isSwitching ? '🔄' : isActive ? '📂' : '📁'}</span>
-                <span
-                  data-testid="sidebar-project-name"
-                  data-id={p.id}
-                  style={{ fontSize: 13, fontWeight: isActive ? 600 : 400, color: isActive ? 'var(--mauve)' : 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                >
-                  {p.name || (p.path ? p.path.split('/').pop() : p.id)}
-                </span>
-                {p.id && (
-                  <span
-                    data-testid="sidebar-project-hash"
-                    data-id={p.id}
-                    title={p.id}
-                    style={{ fontSize: 10, color: 'var(--muted)', fontFamily: 'monospace', flexShrink: 0 }}
-                  >
-                    {p.id}
-                  </span>
-                )}
-              </div>
+          <div key={p.id} style={{ position: 'relative', opacity: isSwitching || isRemoving ? 0.55 : 1 }}>
+            <div style={{ display: 'flex', alignItems: 'stretch', gap: 4 }}>
               <button
+                className="sidebar-item"
+                style={{ flex: 1, minWidth: 0 }}
+                onClick={() => !isSwitching && !isRemoving && switchTo(p.path)}
+                disabled={isSwitching || isRemoving}
+                aria-current={isActive || undefined}
+                data-testid="sidebar-project-name"
+                data-id={p.id}
+              >
+                <span className="s-name">
+                  <span aria-hidden="true">{isRemoving ? '🗑' : isSwitching ? '↻' : '🗂'}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {p.name || (p.path ? p.path.split(/[\\/]/).pop() : p.id)}
+                  </span>
+                  {p.id && <span className="badge-id" data-testid="sidebar-project-hash" data-id={p.id} title={p.id}>{p.id}</span>}
+                </span>
+                <span className="s-path">
+                  {p.path}{p.indexed_at ? ` · ✓ ${new Date(p.indexed_at).toLocaleDateString()}` : ''}{p.nodes ? ` · ${p.nodes} nodes` : ''}
+                </span>
+              </button>
+              <button
+                className="icon-btn"
+                style={{ alignSelf: 'flex-start', marginTop: 2 }}
                 title={t.projectMenu}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
                 onClick={(e) => { e.stopPropagation(); setMenuFor(menuOpen ? null : p.id) }}
-                style={{
-                  flexShrink: 0, width: 20, height: 20, padding: 0,
-                  background: 'transparent', border: 'none', cursor: 'pointer',
-                  color: 'var(--muted)', fontSize: 15, lineHeight: '20px', borderRadius: 4,
-                }}
               >☰</button>
             </div>
 
             {menuOpen && (
               <div
+                role="menu"
                 onClick={(e) => e.stopPropagation()}
                 style={{
-                  position: 'absolute', right: 6, top: 28, zIndex: 1002,
-                  background: 'var(--card)', border: '1px solid var(--border)',
-                  borderRadius: 6, padding: 3, minWidth: 150,
-                  boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
+                  position: 'absolute', right: 6, top: 30, zIndex: 1002,
+                  background: 'var(--surface)', border: '1px solid var(--line-strong)',
+                  borderRadius: 6, padding: 3, minWidth: 160,
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
                 }}
               >
                 <button
+                  role="menuitem"
+                  className="btn-danger"
+                  style={{ width: '100%', justifyContent: 'flex-start', background: 'transparent', border: 'none' }}
                   onClick={() => removeProject(p.path)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 6, width: '100%',
-                    padding: '6px 8px', background: 'transparent', border: 'none',
-                    cursor: 'pointer', color: 'var(--red)', fontSize: 13, textAlign: 'left', borderRadius: 4,
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.background = 'rgba(243,139,168,0.12)' }}
-                  onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
                 >
-                  🗑️ {t.removeProject}
+                  🗑 {t.removeProject}
                 </button>
-              </div>
-            )}
-
-            <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 1, paddingLeft: 17, wordBreak: 'break-all' }}>
-              {p.path}
-            </div>
-            {p.indexed_at && (
-              <div style={{ fontSize: 10, color: 'var(--green)', marginTop: 1, paddingLeft: 17 }}>
-                ✓ {new Date(p.indexed_at).toLocaleDateString()}{p.nodes ? ` · ${p.nodes} nodes` : ''}
               </div>
             )}
           </div>
         )})}
-      </div>
+      </nav>
     </>
   )
 }

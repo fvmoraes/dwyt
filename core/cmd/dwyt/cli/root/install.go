@@ -3,6 +3,7 @@ package root
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/fvmoraes/dwyt/internal/install"
@@ -51,7 +52,16 @@ Examples:
 		for _, t := range tools {
 			switch t {
 			case "cbmcp", "codebase":
-				runStep("cbmcp", func() error { return install.CBMCP(DwytBin) })
+				runStep("cbmcp", func() error {
+					if err := install.CBMCP(DwytBin); err != nil {
+						return err
+					}
+					if w := install.CodebaseActivationWarning(install.CodebaseBinaryPath(DwytBin),
+						filepath.Join(DwytHome, "codebase")); w != "" {
+						fmt.Printf("    ⚠ %s\n", w)
+					}
+					return nil
+				})
 			case "rtk":
 				runStep("rtk", func() error { return install.RTK(DwytBin) })
 			case "headroom":

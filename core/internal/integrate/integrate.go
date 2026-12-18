@@ -61,6 +61,15 @@ func Project(projectPath, clients, _ string) {
 		writeInstruction(filepath.Join(projectPath, "AGENTS.md"), agentsMDTemplate(""))
 	}
 
+	// Native Memory capture (Phase A): Claude Code is the only client with an
+	// official hook surface this phase writes. Registration is idempotent,
+	// preserves user hooks and never removes them here (uninstall does).
+	if containsClient(clientList, "claude") {
+		if err := SyncMemoryHooks(projectPath); err != nil {
+			log.Warn("memory hooks registration failed", log.Fields{"error": err.Error()})
+		}
+	}
+
 	// ── Per-project workspace state ─────────────────────────────────────
 	workspace.Touch(projectPath)
 

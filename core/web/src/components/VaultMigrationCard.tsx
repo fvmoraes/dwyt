@@ -19,7 +19,6 @@ function format(template: string, n: number): string {
 // auto-named, etc.).
 export default function VaultMigrationCard({ t }: Props) {
   const [report, setReport] = useState<api.VaultMigrationReport | null>(null)
-  const [expanded, setExpanded] = useState(false)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
 
@@ -64,59 +63,31 @@ export default function VaultMigrationCard({ t }: Props) {
   const pending = report.unidentifiable
 
   return (
-    <div
+    <details
+      className="card"
       data-testid="vault-migration-card"
       data-migrated={migrated}
       data-pending={pending}
-      style={{
-        marginBottom: 8, borderRadius: 6,
-        border: `1px solid ${hasPending ? 'var(--yellow)' : 'var(--green)'}`,
-        background: 'var(--ctp-mantle)',
-        padding: '6px 10px',
-      }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: hasPending ? 'var(--yellow)' : 'var(--green)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-            {t.vaultMigrationTitle}
-          </div>
-          {migrated > 0 && (
-            <div style={{ fontSize: 12, color: 'var(--green)' }}>{format(t.vaultMigrationMigrated, migrated)}</div>
-          )}
-          {pending > 0 && (
-            <div style={{ fontSize: 12, color: 'var(--yellow)' }}>{format(t.vaultMigrationPending, pending)}</div>
-          )}
+      <summary>
+        <div className="card-head">
+          <span className="card-icon" aria-hidden="true">⚠</span>
+          <span className="card-title" style={{ color: hasPending ? 'var(--yellow)' : 'var(--green)' }}>{t.vaultMigrationTitle}</span>
+          <span />
+          <span className="card-status">
+            {migrated > 0 && <span style={{ color: 'var(--green)' }}>{format(t.vaultMigrationMigrated, migrated)}</span>}
+            {pending > 0 && <span style={{ color: 'var(--yellow)' }}>{format(t.vaultMigrationPending, pending)}</span>}
+          </span>
+          <span className="chevron" aria-hidden="true">▶</span>
         </div>
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          {pending > 0 && (
-            <Button
-              variant="ghost"
-              size="xs"
-              label={expanded ? '—' : '+'}
-              onClick={() => setExpanded(v => !v)}
-            />
-          )}
-          <Button
-            variant={hasPending ? 'secondary' : 'primary'}
-            size="xs"
-            label={running ? t.vaultMigrationRunning : t.vaultMigrationRun}
-            loading={running}
-            onClick={runMigration}
-          />
-        </div>
-      </div>
-
-      {error && (
-        <div role="alert" data-testid="vault-migration-error" style={{ fontSize: 11, color: 'var(--red)', marginTop: 4 }}>
-          {error}
-        </div>
-      )}
-
-      {expanded && pending > 0 && (
-        <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-          <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>
+      </summary>
+      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {pending > 0 && (
+          <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
             {t.vaultMigrationPendingHelp}
           </div>
+        )}
+        {pending > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             {report.results
               .filter(r => r.status === 'unidentifiable' || r.status === 'skipped_reserved')
@@ -127,9 +98,10 @@ export default function VaultMigrationCard({ t }: Props) {
                   data-hash={r.hash}
                   data-status={r.status}
                   title={r.reason || r.status}
+                  className="mono"
                   style={{
-                    fontSize: 11, fontFamily: 'monospace',
-                    padding: '2px 6px', borderRadius: 4,
+                    fontSize: 10.5,
+                    padding: '2px 7px', borderRadius: 4,
                     background: 'rgba(249,226,175,0.12)',
                     border: '1px solid var(--yellow)',
                     color: 'var(--yellow)',
@@ -139,8 +111,22 @@ export default function VaultMigrationCard({ t }: Props) {
                 </span>
               ))}
           </div>
+        )}
+        {error && (
+          <div role="alert" data-testid="vault-migration-error" style={{ fontSize: 11, color: 'var(--red)' }}>
+            {error}
+          </div>
+        )}
+        <div className="actions">
+          <Button
+            variant={hasPending ? 'primary' : 'secondary'}
+            size="xs"
+            label={running ? t.vaultMigrationRunning : t.vaultMigrationRun}
+            loading={running}
+            onClick={runMigration}
+          />
         </div>
-      )}
-    </div>
+      </div>
+    </details>
   )
 }

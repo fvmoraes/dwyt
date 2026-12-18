@@ -234,6 +234,11 @@ func (r metricRollups) allReported(requests int, metrics ...string) bool {
 	return true
 }
 
+// CombineProvenance propagates missing coverage and estimates through derived metrics.
+func CombineProvenance(values ...Provenance) Provenance {
+	return aggregateProvenance(values...)
+}
+
 func aggregateProvenance(values ...Provenance) Provenance {
 	if len(values) == 0 {
 		return ProvenanceUnsupported

@@ -18,24 +18,28 @@ import (
 // slow links and protects against network stalls hanging the wizard.
 const pipInstallTimeout = 10 * time.Minute
 
-// Headroom installs headroom-ai into a dedicated Python venv at
-// dwytHome/headroom-venv and exposes a wrapper at dwytBin/headroom.
-// Idempotent: any partial earlier install is cleared before starting.
+// Headroom publishes the launcher only after a successful install. Venv
+// scripts embed absolute paths, so the new environment stays where it was built.
 func Headroom(dwytBin, dwytHome string) error {
 	wrapperPath := filepath.Join(dwytBin, headroomWrapperName())
-	venvDir := filepath.Join(dwytHome, "headroom-venv")
 	if err := os.MkdirAll(dwytHome, 0755); err != nil {
 		return fmt.Errorf("headroom: cannot create %s: %w", dwytHome, err)
-	}
-
-	if err := cleanPartialHeadroom(wrapperPath, venvDir); err != nil {
-		return fmt.Errorf("headroom: clean partial installation: %w", err)
 	}
 
 	python, err := findCompatiblePythonCommand()
 	if err != nil {
 		return fmt.Errorf("headroom: %w", err)
 	}
+	venvDir, err := os.MkdirTemp(dwytHome, "headroom-venv-")
+	if err != nil {
+		return fmt.Errorf("headroom: create environment: %w", err)
+	}
+	published := false
+	defer func() {
+		if !published {
+			_ = os.RemoveAll(venvDir)
+		}
+	}()
 	fmt.Printf("  → headroom venv (%s)...\n", python)
 	if out, vErr := runPythonFromHome(dwytHome, python, "-m", "venv", venvDir); vErr != nil {
 		return fmt.Errorf("headroom: venv creation failed: %w\n%s", vErr, string(out))
@@ -51,7 +55,23 @@ func Headroom(dwytBin, dwytHome string) error {
 	if _, err := os.Stat(hrBin); err != nil {
 		return fmt.Errorf("headroom: binary not found at %s after install", hrBin)
 	}
-	return writeHeadroomWrapper(hrBin, wrapperPath)
+	if err := os.MkdirAll(dwytBin, 0755); err != nil {
+		return err
+	}
+	staging, err := os.MkdirTemp(dwytBin, ".headroom-")
+	if err != nil {
+		return fmt.Errorf("headroom: stage wrapper: %w", err)
+	}
+	defer os.RemoveAll(staging)
+	wrapper := filepath.Join(staging, headroomWrapperName())
+	if err := writeHeadroomWrapper(hrBin, wrapper); err != nil {
+		return err
+	}
+	if err := os.Rename(wrapper, wrapperPath); err != nil {
+		return fmt.Errorf("headroom: publish wrapper: %w", err)
+	}
+	published = true
+	return nil
 }
 
 func headroomWrapperName() string {
@@ -59,19 +79,6 @@ func headroomWrapperName() string {
 		return "headroom.bat"
 	}
 	return "headroom"
-}
-
-// cleanPartialHeadroom removes leftovers from an aborted previous attempt.
-// Without it, retries failed with "venv has no pip" because the broken
-// state was inherited.
-func cleanPartialHeadroom(wrapperPath, venvDir string) error {
-	if err := os.Remove(wrapperPath); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("remove wrapper %s: %w", wrapperPath, err)
-	}
-	if err := os.RemoveAll(venvDir); err != nil {
-		return fmt.Errorf("remove venv %s: %w", venvDir, err)
-	}
-	return nil
 }
 
 func venvBinaries(venvDir string) (pipBin, pyBin, hrBin string) {

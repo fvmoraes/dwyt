@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import * as api from '../api'
+import type { Timeseries } from '../api'
 import Logo from '../components/Logo'
 import LangToggle from '../components/LangToggle'
 import Sidebar from '../components/Sidebar'
@@ -12,7 +13,9 @@ import CardObsidian from '../components/CardObsidian'
 import CardOptimizer from '../components/CardOptimizer'
 import CardSession from '../components/CardSession'
 import VaultMigrationCard from '../components/VaultMigrationCard'
-import { logColor, fmtKnown } from '../utils'
+import { Metric, Strip } from '../components/CardParts'
+import { fmtKnown, isKnownSource, metricText } from '../utils'
+import { logColor } from '../utils'
 import { useLang } from '../LangContext'
 import type { ToolDetail, Details, ToolState, ComponentStatus, MCPRegistry, ProjectContext, BadgeText } from '../types'
 
@@ -20,6 +23,15 @@ const RELOAD_OPTIONS = [
   { label: 'Off', value: 0 },
   { label: '5s', value: 5 },
   { label: '10s', value: 10 },
+]
+
+const WINDOW_OPTIONS = [
+  { label: 'All', value: 'all' },
+  { label: '1h', value: '1h' },
+  { label: '6h', value: '6h' },
+  { label: '24h', value: '24h' },
+  { label: '2d', value: '2d' },
+  { label: '7d', value: '7d' },
 ]
 
 function fmtUptime(secs: number): string {
@@ -30,54 +42,33 @@ function fmtUptime(secs: number): string {
   return s > 0 ? `${m}m ${s}s` : `${m}m`
 }
 
-function fmtN(n: number | undefined) {
-  if (!n) return '--'
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
-  if (n >= 1_000) return (n / 1_000).toFixed(0) + 'K'
-  return String(n)
-}
-
-function fmtUptimeFromDet(det: ToolDetail | undefined): string {
-  if (!det || det.uptime_secs < 0) return '\u2014'
-  if (det.uptime_secs === 0 && det.uptime_label) return det.uptime_label
-  if (det.uptime_secs === 0) return '\u2014'
-  return fmtUptime(det.uptime_secs) || '\u2014'
-}
-
 function badge(s: ToolState, t: Record<string, string>): BadgeText {
-  if (s === 'not_installed') return { icon: '\uD83D\uDD34', text: t.notInstalled, color: 'var(--red)' }
-  if (s === 'failed') return { icon: '\uD83D\uDD34', text: t.failed, color: 'var(--red)' }
-  if (s === 'starting') return { icon: '\uD83D\uDFE1', text: t.cardStarting, color: 'var(--peach)' }
-  if (s === 'degraded') return { icon: '\uD83D\uDFE1', text: t.degraded, color: 'var(--peach)' }
-  if (s === 'unknown') return { icon: '\u26AA', text: t.unknownState, color: 'var(--muted)' }
-  if (s === 'inactive') return { icon: '\uD83D\uDFE1', text: t.inactive, color: 'var(--peach)' }
-  return { icon: '\uD83D\uDFE2', text: t.active, color: 'var(--green)' }
+  if (s === 'not_installed') return { icon: '', text: t.notInstalled, color: 'var(--red)' }
+  if (s === 'failed') return { icon: '', text: t.failed, color: 'var(--red)' }
+  if (s === 'starting') return { icon: '', text: t.cardStarting, color: 'var(--peach)' }
+  if (s === 'degraded') return { icon: '', text: t.degraded, color: 'var(--peach)' }
+  if (s === 'unknown') return { icon: '', text: t.unknownState, color: 'var(--text-3)' }
+  if (s === 'inactive') return { icon: '', text: t.inactive, color: 'var(--peach)' }
+  return { icon: '', text: t.active, color: 'var(--green)' }
 }
 
-// Component counters are legacy gross savings indicators. They remain useful
-// for the existing dashboard card but are never presented as net savings; the
-// diagnostics view below derives net savings from telemetry and explicit taxes.
-//
-// Project scope rule: a detail marked "global" is a lifetime aggregate that is
-// not the selected project's number, so it never feeds these totals — scoped
-// metrics either exist (possibly 0) or render "—".
+// Component counters feed the hero tiles. The rule is unchanged: a detail
+// marked "global" is a lifetime aggregate that is not the selected project's
+// number, so it never feeds these totals — scoped metrics either exist
+// (possibly 0) or render "-". The baseline tile only appears when every
+// contributing tool carries a measured "without DWYT" denominator.
 function calculateLegacyGrossTokenSavings(details: Details) {
-  const values = Object.values(details).filter(d => d && d.scope !== 'global')
+  const values = Object.values(details).filter(d => d && d.scope === 'project' && isKnownSource(d.provenance?.tokens_saved))
   const tokensSaved = values.reduce((a, d) => a + (d?.tokens_saved || 0), 0)
-  let withoutDwyt = 0
-  for (const d of values) {
-    if (!d?.tokens_saved) continue
-    if (d.without_dwyt_tokens && d.without_dwyt_tokens > 0) withoutDwyt += d.without_dwyt_tokens
-    else if (d.pct_saved && d.pct_saved > 0) withoutDwyt += d.tokens_saved / (d.pct_saved / 100)
-    else if (d.compression_pct && d.compression_pct > 0) withoutDwyt += d.tokens_saved / (d.compression_pct / 100)
-    else if (d.tokens_used) withoutDwyt += d.tokens_saved + d.tokens_used
-    else withoutDwyt += d.tokens_saved * 2
-  }
-  withoutDwyt = Math.round(Math.max(withoutDwyt, tokensSaved))
+  const known = values.length > 0 && values.every(d => d.without_dwyt_tokens != null && d.without_dwyt_tokens >= d.tokens_saved)
+  const withoutDwyt = known ? values.reduce((sum, d) => sum + (d.without_dwyt_tokens ?? 0), 0) : undefined
   return {
     tokensSaved,
+    available: values.length > 0,
+    estimated: values.some(d => d.provenance?.tokens_saved === 'estimated'),
+    observed: values.length > 0 && values.every(d => d.provenance?.tokens_saved === 'observed'),
     withoutDwyt,
-    withDwyt: Math.max(withoutDwyt - tokensSaved, 0),
+    withDwyt: withoutDwyt === undefined ? undefined : withoutDwyt - tokensSaved,
   }
 }
 
@@ -88,6 +79,8 @@ export default function Dashboard() {
 
   const [components, setComponents] = useState<Record<string, ComponentStatus>>({})
   const [details, setDetails] = useState<Details>({})
+  const [telemetry, setTelemetry] = useState<api.TelemetryPayload | null>(null)
+  const [session, setSession] = useState<api.SessionSummary | null>(null)
   const [logs, setLogs] = useState<Record<string, string>>({})
   const [showLogs, setShowLogs] = useState(searchParams.get('logs') === '1')
   const [indexPath, setIndexPath] = useState(searchParams.get('project') || '')
@@ -114,22 +107,26 @@ export default function Dashboard() {
   const [kiroPower, setKiroPower] = useState<api.KiroPowerStatus | null>(null)
   const [netSavings, setNetSavings] = useState<api.NetSavingsReport | null>(null)
   const [refreshingKiroPower, setRefreshingKiroPower] = useState(false)
-  // Defaults the product promises (user-facing): auto-refresh every 10s and a
-  // 6h savings window. Lifetime totals remain one click away ('All time') but
-  // are no longer what opens on screen — an ever-growing lifetime number is
-  // not an actionable metric.
+  const [allOpen, setAllOpen] = useState(false)
+  // Defaults the product promises: auto-refresh every 10s and a 6h window.
   const reloadSecs = parseInt(searchParams.get('reload') || '10', 10)
   const savingsWindow = searchParams.get('window') || '6h'
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   // Keep the latest selection outside async closures. A request started for A
   // must never apply after the dashboard has moved to B.
   const selectedProjectRef = useRef(indexPath)
+  const generation = useRef(0)
+  const toolsGridRef = useRef<HTMLDivElement>(null)
   const selectProject = useCallback((path: string) => {
     if (selectedProjectRef.current === path) return
     selectedProjectRef.current = path
+    generation.current++
     setComponents({})
     setDetails({})
     setNetSavings(null)
+    setTelemetry(null)
+    setSession(null)
+    setObsidianStats(null)
     setIndexPath(path)
   }, [])
 
@@ -140,10 +137,16 @@ export default function Dashboard() {
   }, [searchParams, setSearchParams])
 
   const setSavingsWindow = useCallback((w: string) => {
+    if (w === savingsWindow) return
+    generation.current++
+    setDetails({})
+    setNetSavings(null)
+    setTelemetry(null)
+    setSession(null)
     const p = new URLSearchParams(searchParams)
     if (w === '6h') { p.delete('window') } else { p.set('window', w) }
     setSearchParams(p)
-  }, [searchParams, setSearchParams])
+  }, [savingsWindow, searchParams, setSearchParams])
 
   const toggleLogs = useCallback(() => {
     const next = !showLogs; setShowLogs(next)
@@ -154,7 +157,8 @@ export default function Dashboard() {
 
   const pollAll = useCallback(async () => {
     const requestedProject = indexPath
-    const isCurrentProject = () => selectedProjectRef.current === requestedProject
+    const request = ++generation.current
+    const isCurrentProject = () => selectedProjectRef.current === requestedProject && generation.current === request
     try {
       const payload = await api.getStatus(requestedProject || undefined)
       if (!isCurrentProject()) return
@@ -174,24 +178,47 @@ export default function Dashboard() {
       const report = await api.getNetSavings(savingsWindow, requestedProject || undefined)
       if (isCurrentProject()) setNetSavings(report)
     } catch { /* diagnostics are additive; retain the previous report on failure */ }
-    try { setLogs((await fetch('http://localhost:2737/api/logs').then(r => r.json())).logs || {}) } catch { /* */ }
+    try {
+      const summary = await api.getTelemetrySummary(savingsWindow, requestedProject || undefined)
+      if (isCurrentProject()) setTelemetry(summary)
+    } catch { /* retain the previous summary */ }
+    try {
+      const data = await api.getSessionSummary(requestedProject || undefined)
+      if (isCurrentProject()) setSession(data)
+    } catch { /* transient — keep the last good view */ }
+    if (!isCurrentProject()) return
+    if (showLogs) {
+      try {
+        const result = await fetch('/api/logs').then(r => r.json())
+        if (isCurrentProject()) setLogs(result.logs || {})
+      } catch { /* keep the last log read */ }
+    }
     try {
       const ms = await api.getBrainStatus()
-      if (ms.active && ms.stats) setObsidianStats(ms.stats)
+      if (isCurrentProject()) {
+        const stats = requestedProject === projectCtx.active_project && ms.active ? ms.stats ?? null : null
+        setObsidianStats(stats)
+      }
     } catch { /* */ }
     try {
       const reg = await api.getMCPRegistry()
-      if (reg.mcpServers) setMCPRegistry(reg.mcpServers)
+      if (isCurrentProject() && reg.mcpServers) setMCPRegistry(reg.mcpServers)
     } catch { /* */ }
-    try { setKiroPower(await api.getKiroPowerStatus()) } catch { /* */ }
-  }, [indexPath, savingsWindow])
+    if (showLogs) {
+      try { if (isCurrentProject()) setKiroPower(await api.getKiroPowerStatus()) } catch { /* */ }
+    }
+  }, [indexPath, savingsWindow, showLogs, projectCtx.active_project])
 
   useEffect(() => {
+    let current = true
     api.getContext().then(c => {
+      if (!current) return
       setProjectCtx(c)
       if (c.projects) setSidebarPjs(c.projects || [])
-      if (!searchParams.get('project') && c.active_project) selectProject(c.active_project)
+      const selected = searchParams.get('project') || c.active_project
+      if (selected) selectProject(selected)
     }).catch(() => {})
+    return () => { current = false }
   }, [searchParams, selectProject])
 
   useEffect(() => {
@@ -218,8 +245,6 @@ export default function Dashboard() {
           return
         }
         if (data.event === 'project_switch' && data.message) {
-          // project_switch is intentionally global, but a queued event from a
-          // closed subscription must not redirect a newer dashboard selection.
           if (selectedProjectRef.current !== subscriptionProject) return
           if (data.message !== subscriptionProject) {
             setObsidianStats(null)
@@ -279,9 +304,9 @@ export default function Dashboard() {
       if (d.results && d.results.length > 0) {
         setSearchResult(d.results.map((e: Record<string, unknown>) => `[${String(e.type)}] ${String(e.content).substring(0, 120)}...`).join('\n'))
       } else {
-        setSearchResult('No results found')
+        setSearchResult(t.noResults)
       }
-    } catch { setSearchResult('Search failed') }
+    } catch { setSearchResult(t.searchFailed) }
   }
 
   async function handleOpenGraph() {
@@ -317,8 +342,6 @@ export default function Dashboard() {
   async function handleConfigureMCP(name: string) {
     setConfiguringMCP(name)
     setConfigureFeedback(null)
-    // Feedback messages are name-aware: the Codebase card must not claim
-    // something about the Obsidian MCP (and vice versa).
     const successMsg = name === 'obsidian'
       ? t.mcpConfigureSuccess
       : (t.mcpConfigureSuccessGeneric || t.mcpConfigureSuccess)
@@ -327,9 +350,6 @@ export default function Dashboard() {
       : (t.mcpConfigureFailedGeneric || t.mcpConfigureFailed)
     try {
       const r = await api.configureMCP(indexPath, name)
-      // Only surface success when at least one AI client was actually
-      // configured — an empty selection means the user enabled no clients
-      // and DWYT intentionally touches nothing.
       const configuredClients = Array.isArray(r.clients) ? r.clients.length : 0
       if (configuredClients === 0) {
         setConfigureFeedback({ kind: 'error', message: failedTpl.replace('{cause}', t.mcpConfigureNoClients), name })
@@ -345,9 +365,13 @@ export default function Dashboard() {
     }
   }
 
-  // ── totals ───────────────────────────────────────────────────────────────
-  // Components is the server-derived status-v2 contract. Capability can vary
-  // with project selection while the runtime dimension stays daemon-global.
+  function toggleAllTools() {
+    const next = !allOpen
+    toolsGridRef.current?.querySelectorAll('details').forEach(d => { (d as HTMLDetailsElement).open = next })
+    setAllOpen(next)
+  }
+
+  // ── derived ──────────────────────────────────────────────────────────────
   const codebaseComponent = components.codebase
   const rtkComponent = components.rtk
   const headroomComponent = components.headroom
@@ -355,45 +379,58 @@ export default function Dashboard() {
 
   const totals = calculateLegacyGrossTokenSavings(details)
   const totalSaved = totals.tokensSaved
-  // Header strip keeps the scope promise: a global-scope detail (e.g. RTK on a
-  // project without .rtk, headroom lifetime without a window) renders "—"
-  // instead of leaking a global aggregate; a computed zero renders as 0.
-  const scopedSaved = (name: string) => {
-    const det = details[name]
-    if (!det || det.scope === 'global') return null
-    return det.tokens_saved
-  }
-  const rtkSaved = scopedSaved('rtk')
-  const headroomSaved = scopedSaved('headroom')
-  const obsidianSaved = scopedSaved('obsidian')
-  const codebaseSaved = scopedSaved('codebase-memory-mcp')
-  const obsidianCount = typeof obsidianStats?.total_files === 'number' ? obsidianStats.total_files as number : 0
+  const obsidianCount = typeof obsidianStats?.total_files === 'number' ? obsidianStats.total_files : null
+  const obsidianMemories = obsidianCount != null && obsidianCount > 0
 
-  const withoutDwyt = totals.withoutDwyt
-  const withDwyt = totals.withDwyt
-  const savingsPct = withoutDwyt > 0 ? Math.round((totalSaved / withoutDwyt) * 100) : 0
-  const hasData = totalSaved > 0
-  const repoName = projectCtx.project_state?.name || projectCtx.active_project?.split('/').pop() || '\u2014'
-  const isIndexed = !!projectCtx.project_state?.indexed_at
+  const savingsPct = totals.withoutDwyt && totals.withoutDwyt > 0
+    ? Math.round((totalSaved / totals.withoutDwyt) * 100)
+    : null
+  const pctSource = totals.observed ? 'reported' : totals.estimated ? 'estimated' : undefined
+  const repoName = projectCtx.project_state?.name || indexPath.split(/[\\/]/).pop() || '-'
+  const activeProject = projectCtx.projects?.find(p => p.path === indexPath)
+  const isIndexed = !!(activeProject?.indexed_at ?? projectCtx.project_state?.indexed_at)
   const rawRelease = projectCtx.version || projectCtx.state?.version || ''
   const releaseVersion = rawRelease && rawRelease !== 'dev' && !rawRelease.startsWith('v') ? `v${rawRelease}` : rawRelease
 
-  return (
-    <div className="dashboard-compact" style={{ minHeight: '100vh', padding: '6px 10px', paddingLeft: sidebarOpen ? 280 : 10, transition: 'padding-left 0.2s ease' }}>
-      <Sidebar open={sidebarOpen} onToggle={setSidebarOpen} projects={sidebarPjs} onProjectsLoaded={setSidebarPjs} />
+  // Distribution segments: only tools with a known scoped contribution enter
+  // the map; unknown tools appear in the legend as "-" instead of being drawn.
+  const toolColors: Record<string, { color: string; bg: string }> = {
+    'codebase-memory-mcp': { color: 'var(--green)', bg: 'rgba(166, 227, 161, 0.12)' },
+    rtk: { color: 'var(--sky)', bg: 'rgba(137, 220, 235, 0.12)' },
+    headroom: { color: 'var(--peach)', bg: 'rgba(250, 179, 135, 0.12)' },
+    obsidian: { color: 'var(--mauve)', bg: 'rgba(203, 166, 247, 0.12)' },
+  }
+  const legendOrder = ['codebase-memory-mcp', 'rtk', 'headroom', 'obsidian']
+  const legendNames: Record<string, string> = {
+    'codebase-memory-mcp': t.codeMap,
+    rtk: t.terminalOptimized,
+    headroom: t.compressionActive,
+    obsidian: t.obsidianActive,
+  }
+  const segments = legendOrder
+    .map(name => {
+      const det = details[name]
+      const source = det?.provenance?.tokens_saved
+      if (!det || det.scope !== 'project' || !isKnownSource(source)) return null
+      return { name, saved: det.tokens_saved, ...(toolColors[name]) }
+    })
+    .filter((s): s is { name: string; saved: number; color: string; bg: string } => !!s && s.saved > 0)
+    .sort((a, b) => b.saved - a.saved)
+  const segmentSum = segments.reduce((a, s) => a + s.saved, 0)
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, marginLeft: 28 }}>
-        <Logo size={18} showText />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }} className="header-actions">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 5, padding: '1px 5px' }}>
-            <span style={{ fontSize: 11, color: 'var(--muted)', marginRight: 1 }}>{t.auto}</span>
+  return (
+    <>
+      <Sidebar open={sidebarOpen} onToggle={setSidebarOpen} projects={sidebarPjs} onProjectsLoaded={setSidebarPjs} />
+      <main className="app">
+      <header className="app-head">
+        <h1 className="brand">
+          <Logo size={22} showText />
+          {releaseVersion && <span className="badge-release">{releaseVersion}</span>}
+        </h1>
+        <div className="head-actions">
+          <div className="tabs" role="group" aria-label={t.auto}>
             {RELOAD_OPTIONS.map(o => (
-              <button key={o.value} onClick={() => setReload(o.value)}
-                style={reloadSecs === o.value
-                  ? { background: 'var(--accent)', color: 'var(--on-accent)', fontWeight: 700, boxShadow: '0 0 5px rgba(249,226,175,0.45)', fontSize: 11, padding: '1px 6px', borderRadius: 4 }
-                  : { background: 'transparent', color: 'var(--muted)', fontSize: 11, padding: '1px 6px', borderRadius: 4 }
-                }
-              >{o.label}</button>
+              <button key={o.value} className="tab" aria-pressed={reloadSecs === o.value} onClick={() => setReload(o.value)}>{o.label}</button>
             ))}
           </div>
           <Button variant="ghost" size="xs" label={t.refresh} onClick={pollAll} />
@@ -406,227 +443,188 @@ export default function Dashboard() {
           }} />
           <LangToggle />
         </div>
-      </div>
+      </header>
 
       {indexPath && (
-        <div style={{ marginBottom: 6, borderRadius: 6, border: '1px solid var(--green)', background: 'linear-gradient(135deg, rgba(166,227,161,0.08) 0%, var(--ctp-mantle) 100%)', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 11, color: 'var(--green)', fontWeight: 700 }}>{'\uD83D\uDEE1\uFE0F'}</span>
-          <span
-            data-testid="active-project-name"
-            style={{ fontSize: 12, color: 'var(--green)', fontFamily: 'monospace', fontWeight: 600 }}
-          >{repoName}</span>
-          {projectCtx.project_state?.id && (
-            <span
-              data-testid="active-project-hash"
-              title={projectCtx.project_state.id}
-              style={{ fontSize: 10, color: 'var(--green)', fontFamily: 'monospace', opacity: 0.7 }}
-            >{projectCtx.project_state.id}</span>
-          )}
-          <span style={{ fontSize: 11, color: 'var(--green)', fontWeight: 600 }}>{t.protecting}</span>
-          {obsidianCount > 0 && (
-            <span style={{ fontSize: 11, color: 'var(--peach)', fontWeight: 600, marginLeft: 4 }}>
-              {'\uD83E\uDDE0'} {obsidianCount} {t.memories}
-            </span>
-          )}
-          {releaseVersion && (
-            <span title={`${t.releaseLabel} ${releaseVersion}`} style={{ fontSize: 10, color: 'var(--green)', fontFamily: 'monospace', fontWeight: 700, marginLeft: 'auto' }}>
-              {t.releaseLabel} {releaseVersion}
-            </span>
-          )}
-          {projectCtx.project_state?.indexed_at && (
-            <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: releaseVersion ? 0 : 'auto' }}>{t.indexedLabel}</span>
-          )}
-        </div>
-      )}
-
-      {versionCheck?.update_available && (
-        <div style={{ marginBottom: 6, borderRadius: 6, border: '1px solid var(--yellow)', background: 'var(--ctp-mantle)', padding: '5px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: 'var(--yellow)', fontWeight: 700, fontFamily: 'monospace' }}>{t.updateAvailable}</div>
-            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 1 }}>
-              {t.currentVersion}: {versionCheck.current || releaseVersion || 'dev'} · {t.latestVersion}: {versionCheck.latest}
+        <section className="project-strip">
+          <div className="project-ident">
+            <span className="card-icon" aria-hidden="true">🗂</span>
+            <div style={{ minWidth: 0 }}>
+              <div className="project-name" data-testid="active-project-name">{repoName}</div>
+              <div className="project-sub">{t.projectOverview}</div>
             </div>
           </div>
-          <Button
-            variant="success"
-            size="xs"
-            label={showUpdateInstructions ? t.hideUpdateInstructions : t.downloadUpdate}
-            onClick={() => setShowUpdateInstructions(v => !v)}
-          />
-        </div>
-      )}
-
-      {versionCheck?.update_available && showUpdateInstructions && (
-        <div style={{ marginBottom: 6, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--ctp-mantle)', padding: '6px 10px' }}>
-          <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 700, marginBottom: 4 }}>{t.updateCommandTitle}</div>
-          <div style={{ overflowX: 'auto', background: 'var(--ctp-crust)', border: '1px solid var(--border)', borderRadius: 4, padding: '5px 7px' }}>
-            <code style={{ color: 'var(--text)', fontSize: 12, whiteSpace: 'nowrap' }}>{versionCheck.install_command}</code>
+          <div className="project-badges">
+            {projectCtx.project_state?.id && (
+              <span className="badge-id" data-testid="active-project-hash" title={projectCtx.project_state.id}>{projectCtx.project_state.id}</span>
+            )}
+            {isIndexed && <span className="badge-ok"><i className="dot online" aria-hidden="true" />{t.indexedLabel}</span>}
+            <span className="badge-ok"><i className="dot online" aria-hidden="true" />{t.protectedLabel}</span>
+            {obsidianMemories && (
+              <span className="badge-id">{fmtKnown(obsidianCount)} {t.memories}</span>
+            )}
           </div>
-          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>{t.updateCommandHelp}</div>
-        </div>
+        </section>
       )}
 
       <VaultMigrationCard t={t} />
 
+      {versionCheck?.update_available && (
+        <Strip kind="warn">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+            <span className="mono" style={{ fontWeight: 600 }}>{t.updateAvailable}</span>
+            <span style={{ color: 'var(--text-3)' }}>
+              {t.currentVersion}: {versionCheck.current || releaseVersion || 'dev'} · {t.latestVersion}: {versionCheck.latest}
+            </span>
+            <Button variant="ghost" size="xs" label={showUpdateInstructions ? t.hideUpdateInstructions : t.downloadUpdate} onClick={() => setShowUpdateInstructions(v => !v)} />
+          </span>
+        </Strip>
+      )}
+      {versionCheck?.update_available && showUpdateInstructions && (
+        <Strip kind="info">
+          <code className="mono" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>{versionCheck.install_command}</code>
+          <span style={{ color: 'var(--text-3)' }}>{t.updateCommandHelp}</span>
+        </Strip>
+      )}
+
       {!searchParams.get('project') && projectCtx.projects && projectCtx.projects.length > 0 && (
-        <div style={{ marginBottom: 8, borderRadius: 8, border: '1px solid var(--border)', overflow: 'hidden' }}>
-          <div style={{ padding: '6px 12px', background: 'var(--ctp-mantle)', borderBottom: '1px solid var(--border)' }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t.allRepos}</span>
-          </div>
-          <div style={{ display: 'grid', gap: 1, background: 'var(--border)' }}>
+        <details className="card">
+          <summary>
+            <div className="card-head">
+              <span className="card-icon" aria-hidden="true">▦</span>
+              <span className="card-title">{t.allRepos}</span>
+              <span />
+              <span className="card-status">{projectCtx.projects.length}</span>
+              <span className="chevron" aria-hidden="true">▶</span>
+            </div>
+          </summary>
+          <div style={{ padding: '10px var(--pad) var(--pad)', display: 'grid', gap: 4 }}>
             {projectCtx.projects.map((p) => (
-              <button key={p.id || p.path} onClick={() => {
+              <button key={p.id || p.path} className="sidebar-item" onClick={() => {
                 selectProject(p.path)
                 const params = new URLSearchParams(searchParams)
                 params.set('project', p.path)
                 setSearchParams(params)
-              }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 12px', background: 'var(--card)', border: 'none', cursor: 'pointer', textAlign: 'left', width: '100%' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', fontFamily: 'monospace' }}>{'\uD83D\uDCC1'} {p.name || p.path.split('/').pop()}</span>
-                  <span style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'monospace' }}>{p.path}</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  {p.nodes && p.nodes > 0 && <span style={{ fontSize: 11, color: 'var(--peach)' }}>{'\uD83E\uDDE0'} {p.nodes}</span>}
-                  {p.indexed_at && <span style={{ fontSize: 11, color: 'var(--accent)' }}>{'\uD83D\uDDFA\uFE0F'} Indexed</span>}
-                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>{'\u2192'}</span>
-                </div>
+              }} aria-current={p.path === indexPath || undefined}>
+                <span className="s-name">🗂 {p.name || p.path.split(/[\\/]/).pop()}</span>
+                <span className="s-path">{p.path}{p.nodes ? ` · ${p.nodes} nodes` : ''}</span>
               </button>
             ))}
           </div>
-        </div>
+        </details>
       )}
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700 }}>{t.savingsWindow}</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 5, padding: '1px 4px' }}>
-          {[
-            { label: t.windowAll, value: 'all' },
-            { label: '1h', value: '1h' },
-            { label: '6h', value: '6h' },
-            { label: '24h', value: '24h' },
-            { label: '2d', value: '2d' },
-            { label: '7d', value: '7d' },
-          ].map(o => (
-            <button key={o.value} onClick={() => setSavingsWindow(o.value)}
-              style={savingsWindow === o.value
-                ? { background: 'var(--blue)', color: 'var(--on-accent)', fontWeight: 700, boxShadow: '0 0 5px rgba(249,226,175,0.45)', fontSize: 11, padding: '1px 7px', borderRadius: 4 }
-                : { background: 'transparent', color: 'var(--muted)', fontSize: 11, padding: '1px 7px', borderRadius: 4 }
-              }
-            >{o.label}</button>
-          ))}
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="section-title">
+          <span>{t.tokenOverviewTitle}</span>
+          <div className="tabs" role="group" aria-label={t.savingsWindow}>
+            {WINDOW_OPTIONS.map(o => (
+              <button key={o.value} className="tab" aria-pressed={savingsWindow === o.value} onClick={() => setSavingsWindow(o.value)}>{o.label}</button>
+            ))}
+          </div>
         </div>
-        {savingsWindow !== 'all' && (
-          <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t.windowHint}</span>
-        )}
-      </div>
-
-      <div style={{ marginBottom: 6, borderRadius: 6, border: '1px solid var(--border)', overflow: 'hidden' }}>
-        {hasData ? (
-          <div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' }}>
-              {[
-                { label: t.withoutDwyt, value: fmtN(withoutDwyt), sub: t.wouldBeSpent, color: 'var(--red)' },
-                { label: t.withDwyt, value: fmtN(withDwyt), sub: t.tokensSpent, color: 'var(--green)' },
-              ].map((col, i) => (
-                <div key={i} style={{ padding: '5px 10px', background: 'var(--ctp-mantle)', borderRight: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>{col.label}</div>
-                  <div style={{ fontSize: 18, fontWeight: 700, fontFamily: 'monospace', color: col.color, lineHeight: 1.05 }}>{col.value}</div>
-                  <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 1 }}>{col.sub}</div>
-                </div>
-              ))}
-              <div style={{ padding: '5px 10px', background: 'linear-gradient(135deg, rgba(166,227,161,0.07) 0%, var(--ctp-mantle) 100%)' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>{t.totalSavings}</div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
-                  <span style={{ fontSize: 18, fontWeight: 700, fontFamily: 'monospace', color: 'var(--yellow)', lineHeight: 1.05 }}>{fmtN(totalSaved)}</span>
-                  {savingsPct > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--green)' }}>{'\u2193'} {savingsPct}%</span>}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 1 }}>{t.tokensSaved}</div>
-                {savingsPct > 0 && (
-                  <div className="progress-bar" style={{ marginTop: 4 }}>
-                    <div className="progress-fill" style={{ width: `${Math.min(savingsPct, 100)}%`, background: 'var(--yellow)' }} />
-                  </div>
-                )}
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', borderTop: '1px solid var(--border)', padding: '3px 8px', background: 'var(--ctp-mantle)', gap: 6 }}>
-              {[
-                { label: t.terminalOptimized, saved: rtkSaved, color: 'var(--sky)' },
-                { label: t.compressionActive, saved: headroomSaved, color: 'var(--peach)' },
-                { label: t.obsidianActive, saved: obsidianSaved, color: 'var(--mauve)' },
-                { label: t.codeMap, saved: codebaseSaved, color: 'var(--green)' },
-              ].map(tool => (
-                <div key={tool.label} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ fontSize: 11, color: tool.color, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{tool.label}</span>
-                  <span style={{ fontSize: 12, fontFamily: 'monospace', fontWeight: 700, color: tool.saved !== null && tool.saved > 0 ? tool.color : 'var(--muted)' }}>
-                    {tool.saved === null ? '\u2014' : fmtKnown(tool.saved)}
-                  </span>
-                </div>
-              ))}
-            </div>
+        <div className="metric-tiles">
+          <div className="metric-tile">
+            <Metric label={t.withoutDwyt} value={totals.withoutDwyt !== undefined ? fmtKnown(totals.withoutDwyt) : '-'} color="var(--red)" sub={totals.available ? (totals.estimated ? t.estimatedTokens : t.reportedTokens) : undefined} underline={!totals.available ? undefined : undefined} />
           </div>
-        ) : (
-          <div style={{ padding: '8px 14px', background: 'var(--card)', display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 20 }}>{savingsWindow !== 'all' ? '\u23F1\uFE0F' : '\uD83E\uDD16'}</span>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{savingsWindow !== 'all' ? t.noWindowDataTitle : t.noDataTitle}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 1 }}>{savingsWindow !== 'all' ? t.noWindowDataSub : t.noDataSub}</div>
-            </div>
+          <div className="metric-tile">
+            <Metric label={t.withDwyt} value={totals.withDwyt !== undefined ? fmtKnown(totals.withDwyt) : '-'} color="var(--green)" sub={totals.available ? t.tokensSpent : undefined} />
           </div>
+          <div className="metric-tile">
+            <Metric
+              label={t.totalSavings}
+              value={totals.available ? `${totals.estimated ? '~' : ''}${fmtKnown(totalSaved)}` : '-'}
+              color="var(--yellow)"
+              sub={savingsPct !== null && pctSource ? `${savingsPct}% ${t.reductionSuffix} · ${pctSource === 'reported' ? t.reportedSuffix : t.estimatedSuffix}` : undefined}
+            />
+          </div>
+        </div>
+        {!totals.available && (
+          <Strip kind="info">{savingsWindow !== 'all' ? `${t.noWindowDataTitle} — ${t.noWindowDataSub}` : `${t.noDataTitle} — ${t.noDataSub}`}</Strip>
         )}
-      </div>
+      </section>
 
-      <details style={{ marginBottom: 6, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--ctp-mantle)', padding: '5px 10px' }}>
-        <summary style={{ cursor: 'pointer', fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          Diagnostics · net savings (est.)
+      <details className="card">
+        <summary>
+          <div className="card-head">
+            <span className="card-icon" aria-hidden="true">▤</span>
+            <span className="card-title">{t.distributionTitle}</span>
+            <span />
+            <span className="card-status num">{segmentSum > 0 ? `${totals.estimated ? '~' : ''}${fmtKnown(segmentSum)} ${t.tokensUnit}` : '-'}</span>
+            <span className="chevron" aria-hidden="true">▶</span>
+          </div>
         </summary>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8, marginTop: 6 }}>
-          {[
-            { label: 'Net', value: fmtKnown(netSavings?.net_estimated_tokens), color: 'var(--yellow)' },
-            { label: 'Gross avoided', value: fmtKnown(netSavings?.gross_avoided_tokens), color: 'var(--green)' },
-            { label: 'Schema tax', value: fmtKnown(netSavings?.startup_schema_tax_tokens), color: 'var(--peach)' },
-            { label: 'Instruction tax', value: fmtKnown(netSavings?.managed_instruction_tax_tokens), color: 'var(--peach)' },
-            { label: 'Compression metadata', value: fmtKnown(netSavings?.compression_metadata_tokens), color: 'var(--peach)' },
-          ].map(item => (
-            <div key={item.label}>
-              <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase' }}>{item.label}</div>
-              <div style={{ fontSize: 13, color: item.color, fontFamily: 'monospace', fontWeight: 700 }}>{item.value}</div>
-            </div>
-          ))}
-        </div>
-        <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 5, lineHeight: 1.4 }}>
-          {netSavings
-            ? <>provenance: {netSavings.provenance} · startup catalogs: {netSavings.startup_tax_coverage.measured_mcps}/{netSavings.startup_tax_coverage.total_mcps} measured · context: {netSavings.coverage_context_requests}/{netSavings.coverage_requests} · compression metadata: {netSavings.coverage_compression_metadata_requests}/{netSavings.coverage_requests}{netSavings.reason ? ` · ${netSavings.reason}` : ''}</>
-            : '— diagnostics unavailable'}
+        <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+          {segmentSum > 0 ? (
+            <>
+              <div className="treemap" role="img" aria-label={t.distributionTitle}>
+                {segments.map(s => {
+                  const pct = Math.round((s.saved / segmentSum) * 100)
+                  return (
+                    <div key={s.name} className="treemap-seg" title={`${legendNames[s.name]}: ${fmtKnown(s.saved)} (${pct}%)`} style={{ flex: `${s.saved} 1 0%`, background: s.bg }}>
+                      <span className="seg-name">{legendNames[s.name]}</span>
+                      <span className="seg-value num" style={{ color: s.color }}>{fmtKnown(s.saved)}</span>
+                      <span className="seg-pct">{pct}%</span>
+                    </div>
+                  )
+                })}
+              </div>
+              <div className="legend">
+                {legendOrder.map(name => {
+                  const det = details[name]
+                  const source = det?.provenance?.tokens_saved
+                  const known = det && det.scope === 'project' && isKnownSource(source)
+                  return (
+                    <div key={name} className="legend-item">
+                      <i className="legend-dot" style={{ background: toolColors[name].color }} aria-hidden="true" />
+                      <span className="legend-name">{legendNames[name]}</span>
+                      <span className="legend-value">{known ? (source === 'estimated' ? '~' : '') + fmtKnown(det.tokens_saved) : '-'}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
+          ) : (
+            <Strip kind="info">{t.noDistributionData}</Strip>
+          )}
         </div>
       </details>
 
+      <DiagnosticsCard
+        t={t}
+        netSavings={netSavings}
+        windowName={savingsWindow}
+        projectPath={indexPath || undefined}
+      />
+
       {showLogs && (
-        <div className="card" style={{ marginBottom: 8, padding: '8px 12px' }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 4 }}>{t.logsTitle}</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 24px' }}>
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="block-title">{t.logsTitle}</div>
+          <div className="log-grid">
             {Object.entries(logs).map(([name, msg]) => (
-              <div key={name} style={{ fontSize: 12, display: 'flex', gap: 4 }}>
-                <span style={{ color: 'var(--muted)', flexShrink: 0 }}>{name}:</span>
-                <span style={{ color: logColor(msg) }}>{msg}</span>
+              <div key={name} className="log-line">
+                <span className="log-name">{name}:</span>
+                <span className="log-msg" style={{ color: logColor(msg) }}>{msg}</span>
               </div>
             ))}
+            {Object.keys(logs).length === 0 && <span style={{ color: 'var(--text-3)', fontSize: 11.5 }}>{t.loading}</span>}
           </div>
           {obsidianStats?.summary != null && (
-            <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-              <span style={{ fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 700 }}>obsidian: </span>
-              <span style={{ fontSize: 12, color: 'var(--text)', fontFamily: 'monospace' }}>{String(obsidianStats.summary ?? '')}</span>
+            <div className="log-line">
+              <span className="log-name">obsidian:</span>
+              <span className="log-msg">{String(obsidianStats.summary ?? '')}</span>
             </div>
           )}
           {kiroPower && (
-            <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span title={kiroPower.power_dir} style={{ color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <span style={{ color: 'var(--blue)', fontWeight: 700, textTransform: 'uppercase' }}>{t.kiroPower}: </span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span title={kiroPower.power_dir} style={{ color: 'var(--text-3)', fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                <span style={{ color: 'var(--blue)', fontWeight: 600 }}>{t.kiroPower}: </span>
                 {kiroPower.installed ? t.kiroPowerInstalled : t.kiroPowerNotInstalled} · {kiroPower.activation_status || 'unknown'} · {t.kiroPowerMCPs}: codebase {kiroPower.mcps?.codebase ? 'on' : 'missing'} · obsidian {kiroPower.mcps?.obsidian ? 'on' : 'missing'}
                 {kiroPower.activation_hint ? ` · ${kiroPower.activation_hint}` : ''}
                 {kiroPower.errors && kiroPower.errors.length > 0 ? ` · ${kiroPower.errors.join(', ')}` : ''}
               </span>
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="xs"
                 label={refreshingKiroPower ? t.refreshing : t.kiroPowerRefresh}
                 loading={refreshingKiroPower}
@@ -641,73 +639,184 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="dashboard-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, alignItems: 'stretch' }}>
-        <CardCodebase
-          indexPath={indexPath} repoName={repoName}
-          isIndexed={isIndexed} indexing={indexing} openingGraph={openingGraph}
-          configuringMCP={configuringMCP} mcpRegistry={mcpRegistry} indexError={indexError}
-          configureFeedback={configureFeedback}
-          t={t} component={codebaseComponent}
-          getDetail={getDetail} badge={s => badge(s, t)}
-          setIndexPath={selectProject} onIndex={handleIndex}
-          onOpenGraph={handleOpenGraph}
-          onConfigure={() => handleConfigureMCP('codebase')}
-          onDismissFeedback={() => setConfigureFeedback(null)}
-        />
-        <CardRTK
-          indexPath={indexPath} repoName={repoName}
-          t={t} component={rtkComponent}
-          getDetail={getDetail} badge={s => badge(s, t)}
-          fmtUptimeFromDet={fmtUptimeFromDet}
-        />
-        <CardHeadroom
-          det={getDetail('headroom')}
-          component={headroomComponent}
-          badge={s => badge(s, t)}
-          repoName={repoName} indexPath={indexPath} t={t}
-          onStart={async () => { await api.headroomStart(); setTimeout(pollAll, 2000) }}
-          onStop={async () => { await api.headroomStop(); setTimeout(pollAll, 1000) }}
-          onOpenStats={async () => {
-            const r = await api.getHeadroomStatsURL()
-            if (r.url) window.open(r.url)
-            if (r.started) setTimeout(pollAll, 2000)
-          }}
-        />
-        <CardObsidian
-          det={getDetail('obsidian')}
-          component={obsidianComponent}
-          badge={s => badge(s, t)}
-          repoName={repoName} indexPath={indexPath} obsidianCount={obsidianCount}
-          savingBrain={savingBrain} openingBrain={openingBrain} openingDir={openingDir}
-          summarizing={summarizing} configuringMCP={configuringMCP}
-          mcpRegistry={mcpRegistry} searchQuery={searchQuery}
-          saveType={saveType} saveContent={saveContent} searchResult={searchResult}
-          configureFeedback={configureFeedback}
-          t={t}
-          setSaveType={setSaveType} setSaveContent={setSaveContent} setSearchQuery={setSearchQuery}
-          onSave={async () => {
-            if (!saveContent) return
-            setSavingBrain(true)
-            try { await api.saveBrain(saveType, saveContent); setSaveContent(''); pollAll() } catch { /* */ }
-            setSavingBrain(false)
-          }}
-          onSearch={async () => { await handleSearch(); pollAll() }}
-          onSummarize={async () => {
-            setSummarizing(true)
-            try {
-              const r = await api.summarizeBrain()
-              if (r.summary) { setObsidianStats(s => s ? { ...s, summary: r.summary as string } : null); pollAll() }
-            } catch { /* */ }
-            setSummarizing(false)
-          }}
-          onOpenVault={async () => { setOpeningBrain(true); try { await api.openBrain() } catch { /* */ }; setOpeningBrain(false) }}
-          onOpenDir={async () => { setOpeningDir(true); try { await api.openBrainDir() } catch { /* */ }; setOpeningDir(false) }}
-          onConfigure={() => handleConfigureMCP('obsidian')}
-          onDismissFeedback={() => setConfigureFeedback(null)}
-        />
-        <CardOptimizer t={t} badge={s => badge(s, t)} window={savingsWindow} projectPath={indexPath || undefined} />
-        <CardSession t={t} badge={s => badge(s, t)} projectPath={indexPath || undefined} />
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="section-title">
+          <span>{t.toolsSessionTitle}</span>
+          <button className="btn-ghost" style={{ fontSize: 12 }} aria-pressed={allOpen} onClick={toggleAllTools}>
+            {allOpen ? t.collapseAll : t.expandAll}
+          </button>
+        </div>
+        <div className="tools-grid" ref={toolsGridRef}>
+          <CardCodebase
+            indexPath={indexPath} repoName={repoName}
+            isIndexed={isIndexed} indexing={indexing} openingGraph={openingGraph}
+            configuringMCP={configuringMCP} mcpRegistry={mcpRegistry} indexError={indexError}
+            configureFeedback={configureFeedback}
+            t={t} component={codebaseComponent}
+            getDetail={getDetail} badge={s => badge(s, t)}
+            setIndexPath={selectProject} onIndex={handleIndex}
+            onOpenGraph={handleOpenGraph}
+            onConfigure={() => handleConfigureMCP('codebase')}
+            onDismissFeedback={() => setConfigureFeedback(null)}
+          />
+          <CardRTK
+            indexPath={indexPath} repoName={repoName}
+            t={t} component={rtkComponent}
+            getDetail={getDetail} badge={s => badge(s, t)}
+            fmtUptimeFromDet={fmtUptimeFromDet}
+          />
+          <CardHeadroom
+            det={getDetail('headroom')}
+            component={headroomComponent}
+            badge={s => badge(s, t)}
+            repoName={repoName} indexPath={indexPath} t={t}
+            onStart={async () => { await api.headroomStart(); setTimeout(pollAll, 2000) }}
+            onStop={async () => { await api.headroomStop(); setTimeout(pollAll, 1000) }}
+            onOpenStats={async () => {
+              const r = await api.getHeadroomStatsURL()
+              if (r.url) window.open(r.url)
+              if (r.started) setTimeout(pollAll, 2000)
+            }}
+          />
+          <CardObsidian
+            det={getDetail('obsidian')}
+            component={obsidianComponent}
+            badge={s => badge(s, t)}
+            repoName={repoName} indexPath={indexPath} obsidianCount={obsidianCount}
+            obsidianStats={obsidianStats}
+            savingBrain={savingBrain} openingBrain={openingBrain} openingDir={openingDir}
+            summarizing={summarizing} configuringMCP={configuringMCP}
+            mcpRegistry={mcpRegistry} searchQuery={searchQuery}
+            saveType={saveType} saveContent={saveContent} searchResult={searchResult}
+            configureFeedback={configureFeedback}
+            t={t}
+            setSaveType={setSaveType} setSaveContent={setSaveContent} setSearchQuery={setSearchQuery}
+            onSave={async () => {
+              if (!saveContent) return
+              setSavingBrain(true)
+              try { await api.saveBrain(saveType, saveContent); setSaveContent(''); pollAll() } catch { /* */ }
+              setSavingBrain(false)
+            }}
+            onSearch={async () => { await handleSearch(); pollAll() }}
+            onSummarize={async () => {
+              setSummarizing(true)
+              try {
+                const r = await api.summarizeBrain()
+                if (r.summary) { setObsidianStats(s => s ? { ...s, summary: r.summary as string } : null); pollAll() }
+              } catch { /* */ }
+              setSummarizing(false)
+            }}
+            onOpenVault={async () => { setOpeningBrain(true); try { await api.openBrain() } catch { /* */ }; setOpeningBrain(false) }}
+            onOpenDir={async () => { setOpeningDir(true); try { await api.openBrainDir() } catch { /* */ }; setOpeningDir(false) }}
+            onConfigure={() => handleConfigureMCP('obsidian')}
+            onDismissFeedback={() => setConfigureFeedback(null)}
+          />
+          <CardOptimizer
+            t={t} badge={s => badge(s, t)}
+            window={savingsWindow}
+            projectPath={indexPath || undefined}
+            payload={telemetry}
+            onHousekeeper={async (apply) => {
+              const r = await api.runHousekeeper('deep', apply)
+              pollAll()
+              return r
+            }}
+          />
+          <CardSession t={t} badge={s => badge(s, t)} projectPath={indexPath || undefined} session={session} />
+        </div>
+      </section>
+
+      <footer className="app-foot">
+        <span>{t.footerTagline}</span>
+        <span>{t.footerLocalFirst}{releaseVersion ? ` · ${releaseVersion}` : ''}</span>
+      </footer>
+      </main>
+    </>
+  )
+}
+
+function fmtUptimeFromDet(det: ToolDetail | undefined): string {
+  if (!det || det.uptime_secs < 0) return ''
+  if (det.uptime_secs === 0 && det.uptime_label) return det.uptime_label
+  if (det.uptime_secs === 0) return ''
+  return fmtUptime(det.uptime_secs) || ''
+}
+
+// DiagnosticsCard keeps the net-savings derivation one level below the hero
+// and pairs it with the real activity series. The series is fetched only when
+// the card is open, and every bucket is a real ledger span.
+function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
+  t: Record<string, string>
+  netSavings: api.NetSavingsReport | null
+  windowName: string
+  projectPath?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [series, setSeries] = useState<Timeseries | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    api.getTimeseries(windowName, projectPath).then(s => { if (!cancelled) setSeries(s) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [open, windowName, projectPath])
+
+  const net = metricText(netSavings?.net_estimated_tokens, netSavings?.metric_provenance?.net_estimated_tokens)
+  const points = series?.points ?? []
+  const maxInput = Math.max(0, ...points.map(p => p.input))
+  const maxSaved = Math.max(0, ...points.map(p => p.saved))
+  const maxActivity = Math.max(maxInput, maxSaved)
+  const hasActivity = maxInput > 0 || maxSaved > 0
+
+  return (
+    <details className="card" onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>
+        <div className="card-head">
+          <span className="card-icon" aria-hidden="true">⌗</span>
+          <span className="card-title">{t.diagnosticsTitle}</span>
+          <span />
+          <span className="card-status">
+            {t.netSavingsLabel} <strong className="num" style={{ color: net !== '-' ? 'var(--yellow)' : undefined }}>{net}</strong>
+          </span>
+          <span className="chevron" aria-hidden="true">▶</span>
+        </div>
+      </summary>
+      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="metrics-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
+          <Metric size="sm" label={t.diagNet} value={net} color="var(--yellow)" />
+          <Metric size="sm" label={t.diagGross} value={metricText(netSavings?.gross_avoided_tokens, netSavings?.metric_provenance?.avoided_tokens)} color="var(--green)" />
+          <Metric size="sm" label={t.diagSchemaTax} value={metricText(netSavings?.startup_schema_tax_tokens, netSavings?.metric_provenance?.startup_schema_tax_tokens)} color="var(--peach)" />
+          <Metric size="sm" label={t.diagInstructionTax} value={metricText(netSavings?.managed_instruction_tax_tokens, netSavings?.metric_provenance?.managed_instruction_tax_tokens)} color="var(--peach)" />
+          <Metric size="sm" label={t.diagCompressionMeta} value={metricText(netSavings?.compression_metadata_tokens, netSavings?.metric_provenance?.compression_metadata_tokens)} color="var(--peach)" />
+        </div>
+        {netSavings && (
+          <Strip kind="info">
+            provenance: {netSavings.provenance} · startup catalogs: {netSavings.startup_tax_coverage.measured_mcps}/{netSavings.startup_tax_coverage.total_mcps} measured · context: {netSavings.coverage_context_requests}/{netSavings.coverage_requests} · compression metadata: {netSavings.coverage_compression_metadata_requests}/{netSavings.coverage_requests}{netSavings.reason ? ` · ${netSavings.reason}` : ''}
+          </Strip>
+        )}
+        <div>
+          <div className="section-title" style={{ marginBottom: 8 }}>
+            <span className="section-meta">{t.activityTitle}</span>
+            <span className="section-meta">{series?.window === 'all' ? '30d' : series?.window ?? windowName}</span>
+          </div>
+          {hasActivity ? (
+            <div className="spark" role="img" aria-label={t.activityTitle}>
+              {points.map((p, i) => (
+                <div key={p.t || i} className="spark-col" title={`${new Date(p.t * 1000).toLocaleTimeString()} · in ${p.input} · saved ${p.saved}`}>
+                  {p.input > 0 && <div className="spark-bar input" style={{ height: `${(p.input / maxActivity) * 100}%` }} />}
+                  {p.saved > 0 && <div className="spark-bar saved" style={{ height: `${(p.saved / maxActivity) * 100}%` }} />}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Strip kind="info">{series ? t.noActivityData : t.loading}</Strip>
+          )}
+          <div className="legend" style={{ marginTop: 8 }}>
+            <div className="legend-item"><i className="legend-dot" style={{ background: 'var(--ctp-lavender)' }} aria-hidden="true" /><span className="legend-name">{t.activityInput}</span></div>
+            <div className="legend-item"><i className="legend-dot" style={{ background: 'var(--ctp-peach)' }} aria-hidden="true" /><span className="legend-name">{t.activitySaved}</span></div>
+          </div>
+        </div>
       </div>
-    </div>
+    </details>
   )
 }

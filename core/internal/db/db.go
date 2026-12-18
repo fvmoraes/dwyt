@@ -153,11 +153,19 @@ func (s *Store) GetActiveProject(id string) (*Project, error) {
 	return s.getProject(id, true)
 }
 
+// GetProjectByID resolves a registered project by its stable hash. Used by
+// subsystems (the memory engine) that index data keyed by hash and need the
+// on-disk project path back.
+func (s *Store) GetProjectByID(id string) (*Project, error) {
+	return s.getProject(id, true)
+}
+
 func (s *Store) getProject(id string, activeOnly bool) (*Project, error) {
 	p := &Project{}
 	var indexedAt sql.NullString
 	var createdAt, lastOpen string
-	query := `SELECT id, path, name, created_at, last_open, indexed_at, nodes, edges FROM projects WHERE id = ?`
+	query := `SELECT id, path, name, created_at, last_open, indexed_at,
+		COALESCE(nodes, 0), COALESCE(edges, 0) FROM projects WHERE id = ?`
 	if activeOnly {
 		query += ` AND removed = 0`
 	}
@@ -456,6 +464,44 @@ func (s *Store) MCPUsageBetween(projectID string, startUnix, endUnix int64) (cal
 	return calls, saved, without, byTool, rows.Err()
 }
 
+// SavedSeries buckets recorded savings deltas for a project into `buckets`
+// fixed-width spans covering [sinceUnix, endUnix]. The values are the same
+// per-project ledger deltas the windowed cards aggregate; an empty bucket is
+// a real zero, never a fabricated interpolation.
+func (s *Store) SavedSeries(projectID string, sinceUnix, endUnix int64, buckets int) ([]int64, error) {
+	span := endUnix - sinceUnix
+	if span <= 0 || buckets <= 0 {
+		return nil, nil
+	}
+	width := (span + int64(buckets) - 1) / int64(buckets)
+	if width < 1 {
+		width = 1
+	}
+	rows, err := s.db.Query(`
+		SELECT (ts - ?) / ?, COALESCE(SUM(delta), 0)
+		FROM metric_events
+		WHERE project_id = ? AND metric = 'saved' AND ts >= ? AND ts < ?
+		GROUP BY 1 ORDER BY 1`,
+		sinceUnix, width, projectID, sinceUnix, endUnix,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]int64, buckets)
+	for rows.Next() {
+		var bucket int64
+		var saved int64
+		if err := rows.Scan(&bucket, &saved); err != nil {
+			return nil, err
+		}
+		if bucket >= 0 && bucket < int64(buckets) {
+			out[bucket] = saved
+		}
+	}
+	return out, rows.Err()
+}
+
 // PruneMetricEvents drops events older than the given unix timestamp. The
 // dashboard never queries beyond the largest window (7 days), so old rows are
 // pure dead weight.
@@ -478,7 +524,8 @@ func (s *Store) MarkIndexed(path string, nodes, edges int) error {
 
 func (s *Store) ListProjects() (projects []*Project, err error) {
 	rows, err := s.db.Query(
-		`SELECT id, path, name, created_at, last_open, indexed_at, nodes, edges FROM projects WHERE removed = 0 ORDER BY last_open DESC`,
+		`SELECT id, path, name, created_at, last_open, indexed_at,
+			COALESCE(nodes, 0), COALESCE(edges, 0) FROM projects WHERE removed = 0 ORDER BY last_open DESC`,
 	)
 	if err != nil {
 		return nil, err

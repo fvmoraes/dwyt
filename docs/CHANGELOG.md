@@ -4,6 +4,89 @@ All notable changes to DWYT are documented here.
 
 ---
 
+## Unreleased
+
+### Features
+
+- **Update guardrail** — `dwyt install` (which the DWYT installer runs when
+  updating) keeps every managed dependency at its latest release with update
+  coordination: when the codebase-memory-mcp binary actually changes, agent
+  sessions still running the previous build are retired first (exact
+  executable-path match only, never a name match), so the replaced binary can
+  never leave sessions running from a deleted file. If the tool still cannot
+  start after the update — for example another build or cache root remains
+  active — the step reports a warning with the tool's own cause and remedy
+  instead of a clean "ok".
+- **Native Memory Intelligence (Phase A)** — `dwyt_obsidian` now runs a
+  three-level experimental memory engine over the existing vaults and SQLite: automatic
+  capture from supported agent hooks through an offline spool (pattern-based
+  redaction and selective classification), SQLite FTS5/BM25 search
+  fused with local feature-hashing embeddings and knowledge-graph edges via
+  Reciprocal Rank Fusion under a word budget, session briefing
+  (`obsidian_briefing`), cross-agent handoffs and compaction checkpoints
+  (`obsidian_handoff`), lifecycle states with deterministic decay,
+  reversible consolidation, consistency lint (`obsidian_memory_lint`),
+  version history with restore, and project bootstrap synthesized from
+  Codebase conclusions. The local feature-hashing retrieval is lexical-adjacent;
+  Level 3 ("dreaming" via a user-configured LLM) is **off by default** and
+  only ever produces review-queued proposals. Phase A is not fully validated;
+  see the [incremental review](metrics/review-validation.md) for limitations.
+- **UI redesign** — Minimalist Technical Dashboard: Inter + JetBrains Mono
+  served locally (OFL), token-scale design system, token overview with
+  provenance captions, savings treemap, diagnostics with a real activity
+  series (`/api/telemetry/timeseries`), expand/collapse all, accessible
+  sidebar/file browser, horizontal Setup with installation summary, and real
+  Native Memory Intelligence counters on the Obsidian card. Validated at
+  1920×768, 1920×1080, 1366×768, 768×1024 and 390×844 (PT/EN) with zero axe
+  violations.
+
+### Security
+
+- New memory spool events redact recognized secret patterns before storage;
+  capture sanitization precedes truncation so complete private-key blocks remain
+  detectable. Previously stored events, WAL files and backups are not rewritten.
+- Memory vault reads and writes are confined with `os.Root`, including protection
+  against symbolic links escaping the vault. Pattern redaction is not exhaustive.
+
+- **Stop/restart no longer runs global `pkill` patterns** — process shutdown
+  only signals PIDs whose executable identity and start time match DWYT's
+  records; legacy pre-record daemons are located by exact exe/cmdline/home
+  under pidfd (Linux) and left alone elsewhere.
+- **Agent config writes are atomic** — MCP client configs (including
+  OpenCode's V2 `mcp.servers` layout with `disabled`/`protocol` respected)
+  are written through temp+rename with mode preservation and skipped when
+  identical, and never clobber non-object user fields.
+- **Dependencies** — `golang.org/x/*` and npm dependency bumps took
+  `govulncheck` from 14 reachable findings to 0 and `npm audit` from 17
+  (2 critical) to 0.
+- **`.gitignore` management is byte-exact** — CRLF/BOM preserved, duplicate
+  and partial-marker files refused, repeated `dwyt .` runs leave mtime and
+  hash untouched.
+
+### Fixes
+
+- Windows Obsidian installer failures are no longer discarded: the silent-mode
+  fallback reports both exit results with the installer's own output, the
+  post-install wait is 120 s (Electron installers unpack asynchronously), the
+  error lists every searched path, and large installer downloads get a 30-minute
+  budget.
+- Setup cards now start collapsed; treemap segments preserve actual shares and
+  activity bars share one scale. Memory stats requests carry the selected project,
+  while unreliable query counts and briefing token costs render as unavailable.
+- Headroom installer keeps the previous working environment on failure
+  (venv built in a temp dir, wrapper published by rename only on success);
+  `rtk init --global` runs under a timeout.
+- The legacy E2E script no longer kills every `dwyt daemon` on the machine —
+  it wraps a Go integration test that builds its own binary on temporary
+  loopback ports with isolated `HOME`/`DWYT_HOME`.
+- Obsidian health and tool details are project-scoped; global counters never
+  masquerade as project metrics, and unmeasured figures render as `—`.
+- `MeasureStartupTax` results are isolated per call (cached catalog, cloned
+  reports) and the managed instruction block shrank 3.444 → 2.805 bytes with
+  the briefing/handoff/lint additions.
+
+---
+
 ## v5.0.0
 
 ### Features

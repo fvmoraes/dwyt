@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { BadgeText, ToolState } from '../types'
-import { CardHeader, Row, Hr } from './CardParts'
-import { fmtKnown } from '../utils'
+import { CardHeader, CardPeek, Metric, Row, Hr, Strip, TechDetails } from './CardParts'
+import { metricText, fmtKnown, isKnownSource } from '../utils'
 import {
-  getTelemetrySummary,
-  runHousekeeper,
   type HousekeeperReport,
   type TelemetryPayload,
   type TelemetrySummary,
@@ -15,47 +13,18 @@ interface Props {
   badge: (s: ToolState) => BadgeText
   window: string
   projectPath?: string
+  payload: TelemetryPayload | null
+  onHousekeeper: (apply: boolean) => Promise<HousekeeperReport>
 }
 
-// Dashboard v5 card (spec §55, §56).
-//
-// The card exists to make the savings claim inspectable, so it follows two rules
-// the rest of the UI should follow too:
-//
-//   - A ratio the backend could not measure renders as "—", never as 0%. Showing
-//     0% cache hit when no provider reported cache numbers would be a lie in
-//     DWYT's own favour (it makes "before DWYT" look worse).
-//   - Observed and estimated cost are separate rows. Merging them would produce
-//     a number the user cannot act on.
-//
-// The card collapses like the dashboard Diagnostics section; the header keeps
-// the identity, the status badge and the avoided-tokens savings visible.
-export default function CardOptimizer({ t, badge, window: windowName, projectPath }: Props) {
-  const [payload, setPayload] = useState<TelemetryPayload | null>(null)
+// The Optimizer card makes the savings claim inspectable, so it follows two
+// rules:
+//   - A ratio the backend could not measure renders as "-", never as 0%.
+//   - Observed and estimated cost are separate rows.
+export default function CardOptimizer({ t, badge, payload, onHousekeeper }: Props) {
   const [report, setReport] = useState<HousekeeperReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-
-  useEffect(() => {
-    let cancelled = false
-    const load = async () => {
-      try {
-        const data = await getTelemetrySummary(windowName, projectPath)
-        if (!cancelled) {
-          setPayload(data)
-          setError('')
-        }
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e))
-      }
-    }
-    load()
-    const timer = setInterval(load, 10000)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [windowName, projectPath])
 
   const summary = payload?.summary
   const brain = payload?.brain
@@ -65,12 +34,13 @@ export default function CardOptimizer({ t, badge, window: windowName, projectPat
 
   const state: ToolState = payload?.available ? 'active' : 'inactive'
   const b = badge(state)
+  const avoided = metricText(summary?.avoided_tokens, summary?.provenance?.avoided_tokens)
 
   const preview = async (apply: boolean) => {
     setBusy(true)
     setError('')
     try {
-      setReport(await runHousekeeper('deep', apply))
+      setReport(await onHousekeeper(apply))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -81,122 +51,108 @@ export default function CardOptimizer({ t, badge, window: windowName, projectPat
   const sessionsLabel =
     keeper?.sessions_retained !== undefined && keeper?.sessions_limit !== undefined
       ? `${keeper.sessions_retained} / ${keeper.sessions_limit}`
-      : '—'
+      : '-'
 
   return (
-    <details className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <summary className="card-summary">
-        <CardHeader label={t.optimizerTitle} color="var(--accent)" state={state} badgeText={b} />
-        <Row label={t.optimizerAvoidedTokens} value={avoidedTokens(summary)} />
+    <details className="card">
+      <summary>
+        <CardHeader icon="⚡" label={t.optimizerTitle} color="var(--yellow)" state={state} badgeText={b} />
+        <CardPeek value={avoided} label={t.optimizerAvoidedTokens} side={capability?.state} />
       </summary>
-
-      <Row label={t.optimizerContextReduction} value={pct(summary?.context_reduction_pct)} />
-      <Row label={t.optimizerCacheHit} value={pct(summary?.cache_hit_pct)} />
-      <Row
-        label={t.optimizerCacheControl}
-        value={capability?.state ?? '—'}
-        title={capability?.note || t.optimizerCacheControlHint}
-      />
-      <Row
-        label={t.optimizerCostObserved}
-        value={usd(summary?.observed_cost_usd, summary?.coverage.cost_reported_requests)}
-        title={t.optimizerObservedHint}
-      />
-      <Row
-        label={t.optimizerCostEstimated}
-        value={estimatedCost(summary)}
-        title={t.optimizerEstimatedHint}
-      />
-      <Row label={t.optimizerCostPerTask} value={usdOrDash(summary?.cost_per_completed_task)} />
-      <Row label={t.optimizerCompletion} value={pct(summary?.completion_pct)} />
-
-      <Hr />
-      <Row label={t.optimizerCanonicalNotes} value={fmtKnown(brain?.canonical_notes)} />
-      <Row label={t.optimizerSessions} value={sessionsLabel} />
-      <Row label={t.optimizerStaleNotes} value={fmtKnown(brain?.stale_notes)} />
-      <Row label={t.optimizerExpiringSoon} value={fmtKnown(brain?.expiring_within_24h)} />
-      <Row
-        label={t.optimizerRawObjects}
-        value={raw?.enabled ? `${fmtKnown(raw.objects)} (${fmtBytes(raw.bytes)})` : '—'}
-      />
-      <Row label={t.optimizerLastHousekeeping} value={keeper?.last_run ? fmtWhen(keeper.last_run) : t.optimizerNever} />
-
-      {summary && summary.requests > 0 && summary.observed_requests < summary.requests && (
-        <div style={{ fontSize: 10, color: 'var(--muted)', fontStyle: 'italic', marginTop: 1 }}>
-          * {t.optimizerPartialCoverage
-            .replace('{observed}', String(summary.observed_requests))
-            .replace('{total}', String(summary.requests))}
+      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+        <div className="metrics-3">
+          <Metric label={t.optimizerAvoidedTokens} value={avoided} color="var(--yellow)" underline />
+          <Metric label={t.optimizerContextReduction} value={pct(summary?.context_reduction_pct, summary?.provenance?.context_reduction_pct)} />
+          <Metric label={t.optimizerCacheHit} value={pct(summary?.cache_hit_pct, summary?.provenance?.cache_hit_pct)} />
         </div>
-      )}
-      {payload && !payload.available && (
-        <div style={{ fontSize: 10, color: 'var(--muted)', fontStyle: 'italic' }}>{payload.reason || t.optimizerUnavailable}</div>
-      )}
+        <Hr />
+        <Row label={t.optimizerCacheControl} value={capability?.state ?? '-'} title={capability?.note || t.optimizerCacheControlHint} />
+        <Row
+          label={t.optimizerCostObserved}
+          value={usd(summary?.observed_cost_usd, summary?.coverage.cost_reported_requests)}
+          title={t.optimizerObservedHint}
+        />
+        <Row label={t.optimizerCostEstimated} value={estimatedCost(summary)} title={t.optimizerEstimatedHint} />
+        <Row label={t.optimizerCostPerTask} value={usdOrDash(summary?.cost_per_completed_task)} />
+        <Row label={t.optimizerCompletion} value={pct(summary?.completion_pct, summary?.provenance?.completion_pct)} />
+        <Hr />
+        <Row label={t.optimizerCanonicalNotes} value={fmtKnown(brain?.canonical_notes)} />
+        <Row label={t.optimizerSessions} value={sessionsLabel} />
+        <Row label={t.optimizerStaleNotes} value={fmtKnown(brain?.stale_notes)} />
+        <Row label={t.optimizerExpiringSoon} value={fmtKnown(brain?.expiring_within_24h)} />
+        <Row label={t.optimizerRawObjects} value={raw?.enabled ? `${fmtKnown(raw.objects)} (${fmtBytes(raw.bytes)})` : '-'} />
+        <Row label={t.optimizerLastHousekeeping} value={keeper?.last_run ? fmtWhen(keeper.last_run) : t.optimizerNever} />
 
-      <Hr />
-      <div style={{ display: 'flex', gap: 4 }}>
-        <button className="btn" style={{ fontSize: 10, padding: '2px 5px' }} disabled={busy} onClick={() => preview(false)}>
-          {t.optimizerPreviewCleanup}
-        </button>
-        <button className="btn" style={{ fontSize: 10, padding: '2px 5px' }} disabled={busy} onClick={() => preview(true)}>
-          {t.optimizerRunCleanup}
-        </button>
-      </div>
-
-      {report && (
-        <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2, lineHeight: 1.5 }}>
-          <div>
-            {report.dry_run ? t.optimizerDryRunPrefix : t.optimizerAppliedPrefix}{' '}
-            {t.optimizerReportLine
-              .replace('{sessions}', String(report.sessions_removed))
-              .replace('{expired}', String(report.expired_removed))
-              .replace('{stale}', String(report.stale_marked))
-              .replace('{raw}', String(report.raw_pruned))}
+        {summary && summary.requests > 0 && summary.observed_requests < summary.requests && (
+          <div style={{ marginTop: 8 }}>
+            <Strip kind="info">
+              {t.optimizerPartialCoverage
+                .replace('{observed}', String(summary.observed_requests))
+                .replace('{total}', String(summary.requests))}
+            </Strip>
           </div>
-          {report.knowledge_promoted && report.knowledge_promoted.length > 0 && (
-            <div style={{ color: 'var(--accent)' }}>
-              {t.optimizerPromoted.replace('{count}', String(report.knowledge_promoted.length))}
-            </div>
-          )}
-          {report.skipped && <div>{report.skipped}</div>}
-          {report.errors && report.errors.length > 0 && (
-            <div style={{ color: 'var(--warn, #d97706)' }}>{report.errors[0]}</div>
-          )}
+        )}
+        {payload && !payload.available && (
+          <div style={{ marginTop: 8 }}><Strip kind="info">{payload.reason || t.optimizerUnavailable}</Strip></div>
+        )}
+        <Hr />
+        <div className="actions">
+          <button className="btn-xs" disabled={busy} onClick={() => preview(false)}>{t.optimizerPreviewCleanup}</button>
+          <button className="btn-xs" disabled={busy} onClick={() => preview(true)}>{t.optimizerRunCleanup}</button>
         </div>
-      )}
-      {error && <div style={{ fontSize: 10, color: 'var(--error, #dc2626)' }}>{error}</div>}
+        {report && (
+          <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 8, lineHeight: 1.5 }}>
+            <div>
+              {report.dry_run ? t.optimizerDryRunPrefix : t.optimizerAppliedPrefix}{' '}
+              {t.optimizerReportLine
+                .replace('{sessions}', String(report.sessions_removed))
+                .replace('{expired}', String(report.expired_removed))
+                .replace('{stale}', String(report.stale_marked))
+                .replace('{raw}', String(report.raw_pruned))}
+            </div>
+            {report.knowledge_promoted && report.knowledge_promoted.length > 0 && (
+              <div style={{ color: 'var(--accent)' }}>
+                {t.optimizerPromoted.replace('{count}', String(report.knowledge_promoted.length))}
+              </div>
+            )}
+            {report.skipped && <div>{report.skipped}</div>}
+            {report.errors && report.errors.length > 0 && (
+              <div style={{ color: 'var(--red)' }}>{report.errors[0]}</div>
+            )}
+          </div>
+        )}
+        {error && <div style={{ marginTop: 8 }}><Strip kind="error">{error}</Strip></div>}
+        <Hr />
+        <TechDetails title={t.technicalDetails}>
+          <Row label={t.window} value={payload?.summary?.window ?? '-'} />
+        </TechDetails>
+      </div>
     </details>
   )
 }
 
-// avoidedTokens checks aggregate provenance before rendering a numeric total.
-// A partial context window is not a partial savings claim; it is unsupported.
-function avoidedTokens(summary: TelemetrySummary | undefined): string {
-  const provenance = summary?.provenance?.avoided_tokens
-  if (!summary || provenance === undefined || provenance === 'unsupported') return '—'
-  return fmtKnown(summary.avoided_tokens)
-}
 
 function estimatedCost(summary: TelemetrySummary | undefined): string {
-  if (summary?.provenance?.estimated_cost_usd !== 'estimated') return '—'
+  if (summary?.provenance?.estimated_cost_usd !== 'estimated') return '-'
   return `~$${summary.estimated_cost_usd.toFixed(4)}`
 }
 
-// pct renders a nullable percentage. A null value means "not measured", which
-// must never be shown as 0%.
-function pct(value: number | null | undefined): string {
-  if (value === null || value === undefined) return '—'
+// pct renders a nullable percentage with its provenance. A null value or an
+// unsupported source means "not measured", which must never be shown as 0%.
+function pct(value: number | null | undefined, source?: string): string {
+  if (value === null || value === undefined || !isKnownSource(source)) return '-'
   return `${value.toFixed(1)}%`
 }
 
 // usd renders an observed cost. It requires at least one request to have
 // reported a real cost, otherwise the figure is not an observation.
 function usd(value: number | undefined, reportedRequests: number | undefined): string {
-  if (!reportedRequests || value === undefined) return '—'
+  if (!reportedRequests || value === undefined) return '-'
   return `$${value.toFixed(4)}`
 }
 
 function usdOrDash(value: number | null | undefined): string {
-  if (value === null || value === undefined) return '—'
+  if (value === null || value === undefined) return '-'
   return `$${value.toFixed(4)}`
 }
 
@@ -214,7 +170,7 @@ function fmtBytes(bytes: number | undefined): string {
 
 function fmtWhen(iso: string): string {
   const then = new Date(iso).getTime()
-  if (Number.isNaN(then)) return '—'
+  if (Number.isNaN(then)) return '-'
   const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000))
   if (seconds < 60) return `${seconds}s`
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m`

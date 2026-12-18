@@ -7,7 +7,7 @@ It works with Claude Code, Codex, Copilot, Kiro, Cursor, and OpenCode, all manag
 | Component | Role |
 |---|---|
 | **`dwyt_optimizer`** | Efficiency policy: context budget, Token ROI ranking, output contracts, cache guidance, deterministic routing, raw object store |
-| **`dwyt_obsidian`** | Brain: durable project memory (canonical knowledge, decisions, tasks, sessions) |
+| **`dwyt_obsidian`** | Brain: durable project memory (canonical knowledge, decisions, tasks, sessions) plus the experimental Native Memory Engine — hook capture with offline spool, pattern-based secret redaction, FTS5 + local feature-hashing vectors, hybrid RRF retrieval, knowledge graph, session briefing, cross-agent handoffs, lifecycle and versioning (Level 3 LLM "dreaming" is opt-in and off by default) |
 | **`dwyt_codebase`** | Code intelligence: symbols, routes, call paths, dependencies, impact |
 | **RTK** | Terminal output compression (CLI, not an MCP) |
 | **Headroom** | Optional transport-level API compression — never a source of truth |
@@ -375,7 +375,7 @@ Every token an agent re-reads is money and latency. In a typical session the sam
 
 | Layer | Choice |
 |---|---|
-| Backend | Go 1.25, single static binary (cobra CLI + gin HTTP) |
+| Backend | Go 1.26 (toolchain 1.26.12), single static binary (cobra CLI + gin HTTP) |
 | Storage | SQLite (`modernc.org/sqlite`, pure Go — no CGO) + markdown vaults |
 | Frontend | React + TypeScript + Vite, embedded in the binary at build time |
 | MCP | stdio servers (`dwyt_optimizer`, `dwyt_obsidian`, `dwyt_codebase`) + a transparent/opt-in stdio shim (`dwyt mcp-proxy`) |

@@ -85,6 +85,7 @@ func init() {
 	Cmd.AddCommand(uninstallCmd)
 	Cmd.AddCommand(daemonCmd)
 	Cmd.AddCommand(syncCmd)
+	Cmd.AddCommand(memoryCmd)
 }
 
 func runDefault(projectPath string) error {
@@ -375,31 +376,12 @@ func normalizeDaemonVersion(v string) string {
 }
 
 func stopDaemonProcess() {
-	// Cross-platform: prefer the recorded daemon PID.
-	stoppedTrackedDaemon := false
-	if pid := procutil.ReadPID(filepath.Join(procutil.PIDDir(DwytHome), "daemon.pid")); pid > 0 {
-		// Services own separate Unix process groups for safe service-local
-		// cleanup. Stop their tracked trees before ending the daemon session;
-		// this also preserves Windows taskkill /T semantics for every child.
-		procutil.StopAllTracked(DwytHome)
-		// Keep the daemon group/tree kill as a final catch-all for untracked
-		// descendants or stale PID files from older releases.
-		if err := procutil.TerminateTree(pid); err != nil {
-			log.Warn("failed to terminate tracked daemon process tree", log.Fields{"pid": pid, "error": err.Error()})
-		}
-		procutil.RemovePID(DwytHome, "daemon")
-		stoppedTrackedDaemon = true
+	_, err := os.Lstat(filepath.Join(procutil.PIDDir(DwytHome), "daemon.pid"))
+	if os.IsNotExist(err) {
+		stopLegacyDaemon()
 	}
-	// Older releases did not write PID files, so retain the Unix best-effort
-	// fallback only when there was no tracked daemon. Once a recorded daemon
-	// tree has been stopped, these broad pkill patterns are unnecessary and
-	// could affect an unrelated DWYT invocation.
-	if runtime.GOOS != "windows" && !stoppedTrackedDaemon {
-		exe, _ := os.Executable()
-		if exe != "" {
-			_ = exec.Command("pkill", "-f", exe+" daemon").Run()
-		}
-		_ = exec.Command("pkill", "-f", "dwyt.*daemon").Run()
+	if _, err := procutil.StopAllTrackedWithReport(DwytHome); err != nil {
+		log.Warn("could not verify or stop all tracked processes", log.Fields{"error": err.Error()})
 	}
 }
 

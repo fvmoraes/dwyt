@@ -102,6 +102,18 @@ func registerRoutes(r *gin.Engine, ds *DashboardServer) {
 		api.GET("/config/v5", ds.apiV5Config)
 		// Telemetry: the request/task ledger behind cost-per-completed-task.
 		api.GET("/telemetry/summary", ds.apiTelemetrySummary)
+		api.GET("/telemetry/timeseries", ds.apiTelemetryTimeseries)
+
+		// Native Memory Engine (Phase A): real counters, hook ingestion and the
+		// opt-in Level 3 (dreaming) surface. Routes are local-only like the rest.
+		api.GET("/memory/stats", ds.apiMemoryStats)
+		api.POST("/memory/events", ds.apiMemoryEvent)
+		api.GET("/memory/dream", ds.apiMemoryDream)
+		api.POST("/memory/dream", ds.apiMemoryDream)
+		api.GET("/memory/briefing", ds.apiMemoryBriefing)
+		api.GET("/memory/handoff", ds.apiMemoryHandoff)
+		api.POST("/memory/handoff", ds.apiMemoryHandoff)
+		api.GET("/memory/lint", ds.apiMemoryLint)
 		api.GET("/telemetry/requests", ds.apiTelemetryRequests)
 		api.POST("/telemetry/task/complete", ds.apiTelemetryTaskComplete)
 		// Session: the per-sitting view of savings and observed LLM throughput.

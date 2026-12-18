@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -227,6 +228,136 @@ func TestSessionSummaryLLMHonestyWithoutReportedUsage(t *testing.T) {
 	}
 	if _, has := llm["tokens_per_sec"]; has && llm["tokens_per_sec"] != nil {
 		t.Fatalf("tokens/s must be null without observed data: %v", llm)
+	}
+}
+
+func TestSessionSummaryTokenProvenance(t *testing.T) {
+	tests := []struct {
+		name       string
+		second     *int
+		source     telemetry.Provenance
+		wantSource string
+		wantRate   any
+	}{
+		{name: "measured zero", second: ptrInt(0), wantSource: "observed", wantRate: float64(0)},
+		{name: "missing output", wantSource: "unsupported"},
+		{
+			name: "estimate overrides request flag", second: ptrInt(30),
+			source: telemetry.ProvenanceEstimated, wantSource: "estimated", wantRate: float64(3),
+		},
+		{
+			name: "unsupported output", second: ptrInt(30),
+			source: telemetry.ProvenanceUnsupported, wantSource: "unsupported",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ds, _, tel := sessionTestServer(t)
+			now := time.Now().Truncate(time.Second)
+			e := telemetry.RequestEvent{
+				ProjectID: db.HashPath(ds.DefaultProject), Model: "model", Observed: true,
+				InputTokens: ptrInt(0), OutputTokens: ptrInt(0), CachedInputTokens: ptrInt(0),
+				Timestamp: now.Add(-10 * time.Second),
+			}
+			if err := tel.RecordRequest(e); err != nil {
+				t.Fatal(err)
+			}
+			e.Timestamp, e.OutputTokens = now, tt.second
+			if tt.source != "" {
+				e.Provenance = telemetry.MetricProvenance{telemetry.MetricOutputTokens: tt.source}
+			}
+			if err := tel.RecordRequest(e); err != nil {
+				t.Fatal(err)
+			}
+
+			payload := callSessionSummary(t, ds)
+			llm := payload["llm"].(map[string]any)
+			if got, ok := llm["tokens_per_sec"]; !ok || got != tt.wantRate {
+				t.Errorf("tokens_per_sec = %v, want %v", got, tt.wantRate)
+			}
+			p, _ := llm["provenance"].(map[string]any)
+			if p["cached_tokens"] != "observed" || p["reasoning_tokens"] != "unsupported" {
+				t.Errorf("zero cache and absent reasoning are indistinguishable: %v", p)
+			}
+			if p["output_tokens"] != tt.wantSource || p["tokens_per_sec"] != tt.wantSource {
+				t.Errorf("output and throughput provenance = %v, want %s", p, tt.wantSource)
+			}
+			model := llm["models"].([]any)[0].(map[string]any)
+			mp, _ := model["provenance"].(map[string]any)
+			if mp["tokens_total"] != tt.wantSource || mp["tokens_per_sec"] != tt.wantSource {
+				t.Errorf("model provenance = %v, want %s", mp, tt.wantSource)
+			}
+			savings := payload["savings"].(map[string]any)
+			sp, _ := savings["provenance"].(map[string]any)
+			if sp["tokens_saved"] != "unsupported" {
+				t.Errorf("a usage report alone cannot measure savings: %v", savings)
+			}
+		})
+	}
+}
+
+func TestSessionSummaryScopesCacheAndMCPSavings(t *testing.T) {
+	ds, store, tel := sessionTestServer(t)
+	project := t.TempDir()
+	if err := store.TouchProject(project); err != nil {
+		t.Fatal(err)
+	}
+	pid := db.HashPath(project)
+	for _, saved := range []int64{0, 40} {
+		metrics := map[string]int64{"saved": saved, "without": saved * 3}
+		if err := store.RecordMetricDeltas(pid, "codebase-memory-mcp", metrics); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.AddMCPUsage(pid, "codebase", 1, 40, 120); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Second)
+	for _, event := range []telemetry.RequestEvent{
+		{ProjectID: db.HashPath(ds.DefaultProject), InputTokens: ptrInt(900), Timestamp: now},
+		{ProjectID: pid, InputTokens: ptrInt(800), Timestamp: now.Add(-time.Hour)},
+		{
+			ProjectID: pid, Model: "current", InputTokens: ptrInt(100), CachedInputTokens: ptrInt(75),
+			OutputTokens: ptrInt(20), Observed: true, Timestamp: now,
+		},
+	} {
+		if err := tel.RecordRequest(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/session/summary?path="+url.QueryEscape(project), nil)
+	rec, result := do(t, ds, ds.apiSessionSummary, req)
+	if rec.Code != http.StatusOK || result["project"] != project {
+		t.Fatalf("selected project: %d %s", rec.Code, rec.Body)
+	}
+	llm := result["llm"].(map[string]any)
+	model := llm["models"].([]any)[0].(map[string]any)
+	if llm["cached_tokens"] != float64(75) || model["tokens_total"] != float64(120) {
+		t.Errorf("cache must be a subset of this session's input: %v", llm)
+	}
+	savings := result["savings"].(map[string]any)
+	p, _ := savings["provenance"].(map[string]any)
+	if savings["tokens_saved"] != float64(40) || p["tokens_saved"] != "estimated" {
+		t.Errorf("expected the MCP estimate once, excluding provider cache: %v", savings)
+	}
+	if got := len(result["previous_sessions"].([]any)); got != 1 {
+		t.Errorf("previous sessions = %d, want 1", got)
+	}
+}
+
+func TestSessionLLMEndsAtLastActivity(t *testing.T) {
+	ds, _, tel := sessionTestServer(t)
+	end := time.Unix(1234, 0)
+	for _, ts := range []time.Time{end, end.Add(time.Second)} {
+		if err := tel.RecordRequest(telemetry.RequestEvent{
+			ProjectID: "project", Timestamp: ts, InputTokens: ptrInt(10), OutputTokens: ptrInt(0),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := ds.sessionLLM("project", sessionSpan{Start: end.Unix(), End: end.Unix()})
+	if got.Requests != 1 || got.TokensPerSec != nil {
+		t.Fatalf("a request after last_activity changed the session: %+v", got)
 	}
 }
 

@@ -89,6 +89,20 @@ func TestDocumentationFirstPartyMCPsAndLaws(t *testing.T) {
 	}
 }
 
+func TestCodebaseLawMatchesManagedWorkflow(t *testing.T) {
+	body, err := os.ReadFile(docsPath("laws", "codebase-law.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workflow = "Optimizer → Codebase → Obsidian → targeted shell/file access"
+	if !strings.Contains(dwytInstructions(), workflow) || !strings.Contains(string(body), workflow) {
+		t.Fatal("Codebase Law and managed instructions must document the same mandatory workflow")
+	}
+	if strings.Contains(string(body), "There is no universal order of tools") {
+		t.Fatal("Codebase Law contradicts the managed mandatory workflow")
+	}
+}
+
 func TestActiveDocumentationHasNoCompetingToolOrderOrLaws(t *testing.T) {
 	forbidden := []string{
 		"tools in this priority order",
@@ -96,6 +110,8 @@ func TestActiveDocumentationHasNoCompetingToolOrderOrLaws(t *testing.T) {
 		"priority order: rtk",
 		"the two main agent laws",
 		"two main agent laws",
+		"there is no universal tool order",
+		"there is no universal order of tools",
 	}
 
 	for _, path := range documentationFiles(t) {

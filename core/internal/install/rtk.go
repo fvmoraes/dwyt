@@ -1,11 +1,13 @@
 package install
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
 // RTK installs the rtk binary into dwytBin and runs `rtk init --global` to
@@ -18,7 +20,9 @@ import (
 // already on disk (homebrew/manual install/user-provided rtk.exe).
 func RTK(dwytBin string) error {
 	binPath := filepath.Join(dwytBin, rtkBinaryName())
-	os.MkdirAll(dwytBin, 0755)
+	if err := os.MkdirAll(dwytBin, 0755); err != nil {
+		return fmt.Errorf("rtk: create binary directory: %w", err)
+	}
 
 	if err := installRTKNative(binPath); err != nil {
 		// Fall back to a pre-installed rtk (homebrew, manual install, or a
@@ -31,7 +35,11 @@ func RTK(dwytBin string) error {
 	// init --global registers the shell hooks. On Windows the hooks are
 	// optional (the binary works when invoked directly), so a failure there is
 	// not fatal.
-	out, err := exec.Command(binPath, "init", "--global").CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binPath, "init", "--global")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
 	if err != nil && runtime.GOOS != "windows" {
 		return fmt.Errorf("rtk init --global falhou: %w\n%s", err, string(out))
 	}
@@ -58,6 +66,8 @@ func installRTKNative(binPath string) error {
 		ext = "zip"
 	}
 	archive := fmt.Sprintf("rtk-%s.%s", target, ext)
+	// RTK is invoked per command (no long-lived process of this exact file to
+	// retire), so no before-replace coordination is needed.
 	return installReleaseBinary(releaseBinary{
 		archiveURL:  base + "/" + archive,
 		checksumURL: base + "/checksums.txt",
@@ -65,7 +75,7 @@ func installRTKNative(binPath string) error {
 		destPath:    binPath,
 		innerNames:  []string{"rtk", "rtk.exe"},
 		isZip:       isZip,
-	})
+	}, nil)
 }
 
 // rtkTargetTriple maps the Go platform to rtk's Rust release target triple.

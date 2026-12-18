@@ -40,6 +40,24 @@ func ReadPID(path string) int {
 	return record.PID
 }
 
+// VerifiedPID matches both the executable and the specific process lifetime.
+// Use StopAllTracked for termination: it checks again just before signalling.
+func VerifiedPID(home, name string) int {
+	if validatePIDName(name) != nil {
+		return 0
+	}
+	record, format, _, err := readPIDRecordFile(filepath.Join(PIDDir(home), name+".pid"), true)
+	if err != nil || format != pidRecordFormatCurrent {
+		return 0
+	}
+	current, err := inspectProcess(record.PID)
+	if err != nil || validateProcessIdentity(record.PID, current) != nil ||
+		current.StartTimeToken != record.StartTimeToken || current.ExecutableIdentity != record.ExecutableIdentity {
+		return 0
+	}
+	return record.PID
+}
+
 // ListPIDs returns name -> pid for every readable *.pid file in
 // PIDDir(dwytHome). Both current JSON records and legacy decimal files are
 // exposed for compatibility, but only validated current records can be used

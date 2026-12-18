@@ -1,85 +1,128 @@
 package integrate
 
 import (
+	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
 const gitignoreStartMarker = "# dwyt start"
 const gitignoreEndMarker = "# dwyt end"
 
-const gitignoreManagedBlock = "# dwyt start\n*mcp.json\n*opencode.json\n# dwyt end\n"
+const gitignoreRules = "*mcp.json\n*opencode.json"
+const gitignoreManagedBlock = gitignoreStartMarker + "\n" + gitignoreRules + "\n" + gitignoreEndMarker + "\n"
 
 func EnsureGitignoreBlock(projectPath string) error {
-	gitignorePath := filepath.Join(projectPath, ".gitignore")
-	data, err := os.ReadFile(gitignorePath)
+	root, err := os.OpenRoot(projectPath)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	const path = ".gitignore"
+	data, err := root.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return os.WriteFile(gitignorePath, []byte(gitignoreManagedBlock), 0644)
+			return root.WriteFile(path, []byte(gitignoreManagedBlock), 0644)
 		}
 		return err
 	}
 
 	content := string(data)
-	// Match the file's existing line endings: on Windows (core.autocrlf=true) the
-	// checkout is CRLF, and an LF block leaves the file "mixed" and git-dirty.
-	nl, block := "\n", gitignoreManagedBlock
-	if strings.Contains(content, "\r\n") {
-		nl, block = "\r\n", strings.ReplaceAll(gitignoreManagedBlock, "\n", "\r\n")
+	updated, err := updateGitignoreBlock(content)
+	if err != nil || updated == content {
+		return err
 	}
-	if hasGitignoreBlock(content) {
-		newContent := updateGitignoreBlock(content, block)
-		if newContent == content {
-			return nil
-		}
-		return os.WriteFile(gitignorePath, []byte(newContent), 0644)
-	}
-
-	separator := ""
-	if strings.TrimSpace(content) != "" {
-		if !strings.HasSuffix(content, nl) {
-			separator = nl + nl
-		} else if !strings.HasSuffix(content, nl+nl) {
-			separator = nl
-		}
-	}
-	newContent := content + separator + block
-	return os.WriteFile(gitignorePath, []byte(newContent), 0644)
+	return root.WriteFile(path, []byte(updated), 0644)
 }
 
-func hasGitignoreBlock(content string) bool {
-	return strings.Contains(content, gitignoreStartMarker) && strings.Contains(content, gitignoreEndMarker)
-}
+// Only complete, standalone markers confer ownership. Keep user bytes (including
+// mixed line endings and the BOM) outside those spans exactly as found.
+func updateGitignoreBlock(content string) (string, error) {
+	if strings.ContainsRune(content, 0) {
+		return "", errors.New("unsupported .gitignore encoding")
+	}
+	body := strings.TrimPrefix(content, "\ufeff")
+	offset := len(content) - len(body)
+	start := -1
+	blocks := []blockSpan{}
+	userRules := map[string]bool{}
+	userCRLF, userLF := false, false
+	ambiguous := errors.New("unpaired or nested DWYT markers in .gitignore")
+	for line := range strings.Lines(body) {
+		text := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		switch text {
+		case gitignoreStartMarker:
+			if start >= 0 {
+				return "", ambiguous
+			}
+			start = offset
+		case gitignoreEndMarker:
+			if start < 0 {
+				return "", ambiguous
+			}
+			blocks = append(blocks, blockSpan{start: start, end: offset + len(line)})
+			start = -1
+		default:
+			if start < 0 {
+				userRules[text] = true
+				if strings.HasSuffix(line, "\r\n") {
+					userCRLF = true
+				} else if strings.HasSuffix(line, "\n") {
+					userLF = true
+				}
+			}
+		}
+		offset += len(line)
+	}
+	if start >= 0 {
+		return "", ambiguous
+	}
 
-func updateGitignoreBlock(content, block string) string {
+	eol := "\n"
+	sample := body
+	if len(blocks) > 0 {
+		sample = content[blocks[0].start:blocks[0].end]
+	}
+	if first, _, _ := strings.Cut(sample, "\n"); strings.HasSuffix(first, "\r") {
+		eol = "\r\n"
+	}
+	// Normalize legacy LF blocks when the user-owned lines consistently use
+	// CRLF (for example, a Windows checkout). Ambiguous mixed files retain
+	// the managed block's own style; user-owned bytes are never normalized.
+	if userCRLF && !userLF {
+		eol = "\r\n"
+	}
+	lines := []string{gitignoreStartMarker}
+	for rule := range strings.SplitSeq(gitignoreRules, "\n") {
+		if !userRules[rule] {
+			lines = append(lines, rule)
+		}
+	}
+	block := strings.Join(append(lines, gitignoreEndMarker), eol)
+	if len(blocks) == 0 {
+		if len(lines) == 1 {
+			return content, nil
+		}
+		if body != "" && !strings.HasSuffix(body, "\n") {
+			content += eol
+		}
+		if strings.TrimSpace(body) != "" && !strings.HasSuffix(content, "\n"+eol) {
+			content += eol
+		}
+		return content + block + eol, nil
+	}
+
 	var result strings.Builder
-	result.Grow(len(content))
-
-	offset := 0
-	for {
-		startIdx := strings.Index(content[offset:], gitignoreStartMarker)
-		if startIdx < 0 {
-			result.WriteString(content[offset:])
-			break
-		}
-		startIdx += offset
-		endIdx := strings.Index(content[startIdx:], gitignoreEndMarker)
-		if endIdx < 0 {
-			result.WriteString(content[offset:])
-			break
-		}
-		endIdx = startIdx + endIdx + len(gitignoreEndMarker)
-		if endIdx+1 < len(content) && content[endIdx] == '\r' && content[endIdx+1] == '\n' {
-			endIdx += 2
-		} else if endIdx < len(content) && content[endIdx] == '\n' {
-			endIdx++
-		}
-
-		result.WriteString(content[offset:startIdx])
-		result.WriteString(block)
-		offset = endIdx
+	result.WriteString(content[:blocks[0].start])
+	result.WriteString(block)
+	if strings.HasSuffix(sample, "\n") {
+		result.WriteString(eol)
 	}
-
-	return result.String()
+	offset = blocks[0].end
+	for _, duplicate := range blocks[1:] {
+		result.WriteString(content[offset:duplicate.start])
+		offset = duplicate.end
+	}
+	result.WriteString(content[offset:])
+	return result.String(), nil
 }

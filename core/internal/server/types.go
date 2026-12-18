@@ -11,6 +11,7 @@ import (
 	"github.com/fvmoraes/dwyt/internal/db"
 	"github.com/fvmoraes/dwyt/internal/dwytconfig"
 	"github.com/fvmoraes/dwyt/internal/housekeeper"
+	"github.com/fvmoraes/dwyt/internal/memory"
 	"github.com/fvmoraes/dwyt/internal/optimizer"
 	"github.com/fvmoraes/dwyt/internal/procman"
 	"github.com/fvmoraes/dwyt/internal/state"
@@ -37,26 +38,27 @@ type FsNode struct {
 }
 
 type ToolDetail struct {
-	TokensSaved       int64    `json:"tokens_saved"`
-	TokensUsed        int64    `json:"tokens_used,omitempty"`
-	WithoutDWYTTokens int64    `json:"without_dwyt_tokens,omitempty"`
-	WithDWYTTokens    int64    `json:"with_dwyt_tokens,omitempty"`
-	UptimeSecs        int64    `json:"uptime_secs"`
-	UptimeLabel       string   `json:"uptime_label"`
-	Repos             []string `json:"repos"`
-	Requests          int64    `json:"requests,omitempty"`
-	CompressionPct    float64  `json:"compression_pct,omitempty"`
-	ProxyPort         int      `json:"proxy_port,omitempty"`
-	TotalCommands     int64    `json:"total_commands,omitempty"`
-	PctSaved          float64  `json:"pct_saved,omitempty"`
-	IndexedNodes      int64    `json:"indexed_nodes,omitempty"`
-	IndexedEdges      int64    `json:"indexed_edges,omitempty"`
-	MemoryCount       int      `json:"memory_count,omitempty"`
-	MemoryBytes       int64    `json:"memory_bytes,omitempty"`
-	LastUpdated       string   `json:"last_updated,omitempty"`
-	SavingsBasis      string   `json:"savings_basis,omitempty"`
-	EstimationSource  string   `json:"estimation_source,omitempty"`
-	Scope             string   `json:"scope,omitempty"` // "project" | "global"
+	Provenance        telemetry.MetricProvenance `json:"provenance,omitempty"`
+	TokensSaved       int64                      `json:"tokens_saved"`
+	TokensUsed        int64                      `json:"tokens_used,omitempty"`
+	WithoutDWYTTokens int64                      `json:"without_dwyt_tokens,omitempty"`
+	WithDWYTTokens    int64                      `json:"with_dwyt_tokens,omitempty"`
+	UptimeSecs        int64                      `json:"uptime_secs"`
+	UptimeLabel       string                     `json:"uptime_label"`
+	Repos             []string                   `json:"repos"`
+	Requests          int64                      `json:"requests"`
+	CompressionPct    float64                    `json:"compression_pct"`
+	ProxyPort         int                        `json:"proxy_port,omitempty"`
+	TotalCommands     int64                      `json:"total_commands"`
+	PctSaved          float64                    `json:"pct_saved"`
+	IndexedNodes      int64                      `json:"indexed_nodes,omitempty"`
+	IndexedEdges      int64                      `json:"indexed_edges,omitempty"`
+	MemoryCount       int                        `json:"memory_count,omitempty"`
+	MemoryBytes       int64                      `json:"memory_bytes,omitempty"`
+	LastUpdated       string                     `json:"last_updated,omitempty"`
+	SavingsBasis      string                     `json:"savings_basis,omitempty"`
+	EstimationSource  string                     `json:"estimation_source,omitempty"`
+	Scope             string                     `json:"scope,omitempty"` // "project" | "global"
 }
 
 type DashboardServer struct {
@@ -77,6 +79,20 @@ type DashboardServer struct {
 	// Housekeeper enforces Brain retention: the 100-session limit, TTLs, stale
 	// detection and raw pruning, always promoting reusable knowledge first.
 	Housekeeper *housekeeper.Housekeeper
+	// Memory is the Native Memory Engine (Phase A). Constructed lazily so the
+	// critical boot path never pays for it; nil when SQLite is unavailable.
+	Memory *memory.Engine
+	// memoryOnce guards the lazy construction per server instance.
+	memoryOnce sync.Once
+	// memoryMaintMu serializes the periodic maintenance pass and the decay
+	// throttle keeps the hourly cadence honest across concurrent polls.
+	memoryMaintMu     sync.Mutex
+	memoryMaintCancel context.CancelFunc
+	// memoryMaintWG tracks the detached maintenance goroutines so shutdown
+	// can wait (bounded) for them before the store and the test TempDir go
+	// away — a write racing TempDir cleanup failed CI cleanup once.
+	memoryMaintWG   sync.WaitGroup
+	memoryLastDecay int64
 	// SvcCtl is the service reconciler: the single watchdog that adopts
 	// healthy instances, publishes lifecycle states and recovers dead
 	// auto-start services with bounded backoff.

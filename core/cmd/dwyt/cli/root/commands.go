@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/fvmoraes/dwyt/internal/brain"
 	"github.com/fvmoraes/dwyt/internal/detect"
-	"github.com/fvmoraes/dwyt/internal/health"
 	"github.com/fvmoraes/dwyt/internal/log"
 	"github.com/fvmoraes/dwyt/internal/mcpregistry"
 	"github.com/fvmoraes/dwyt/internal/procutil"
@@ -67,22 +65,7 @@ var stopCmd = &cobra.Command{
 	Use:   "stop",
 	Short: "Stop all DWYT services",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if requestGracefulDaemonShutdown(2 * time.Second) {
-			waitForTrackedDaemonExit(11 * time.Second)
-		}
-		health.StopAll()
-		// Cross-platform fallback: terminate every PID DWYT still records
-		// (managed services plus a daemon that missed its graceful budget).
-		procutil.StopAllTracked(DwytHome)
-		// Unix best-effort fallback for processes from older versions that
-		// predate PID files. Skipped on Windows (no pkill; PID files suffice).
-		if runtime.GOOS != "windows" {
-			exe, _ := os.Executable()
-			_ = exec.Command("pkill", "-f", exe+" daemon").Run()
-			_ = exec.Command("pkill", "-f", "dwyt.*daemon").Run()
-			_ = exec.Command("pkill", "-f", filepath.Join(DwytBin, "codebase-memory-mcp")).Run()
-			_ = exec.Command("pkill", "-f", filepath.Join(DwytBin, "headroom")).Run()
-		}
+		stopAllProcesses()
 		log.Info("all services stopped")
 		fmt.Println("  \u2713 Servi\u00E7os parados")
 		return nil
@@ -90,11 +73,14 @@ var stopCmd = &cobra.Command{
 }
 
 func requestGracefulDaemonShutdown(timeout time.Duration) bool {
+	if procutil.VerifiedPID(DwytHome, "daemon") == 0 {
+		return false
+	}
 	return requestGracefulDaemonShutdownURL("http://127.0.0.1:2737/api/shutdown", timeout)
 }
 
 func requestGracefulDaemonShutdownURL(url string, timeout time.Duration) bool {
-	client := &http.Client{Timeout: timeout}
+	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequest(http.MethodPost, url, nil)
 	if err != nil {
 		return false
@@ -112,7 +98,6 @@ func waitForTrackedDaemonExit(timeout time.Duration) bool {
 	for {
 		pid := procutil.ListPIDs(DwytHome)["daemon"]
 		if pid == 0 || !procutil.Alive(pid) {
-			procutil.RemovePID(DwytHome, "daemon")
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -223,6 +208,7 @@ var uninstallCmd = &cobra.Command{
 		fmt.Printf("  \u2551  DWYT \u2014 Uninstall                   \u2551\n")
 		fmt.Printf("  \u255A\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255D\n\n")
 		stopAllProcesses()
+		removeMemoryHooksFromRegisteredProjects()
 		cleanDWYTHome(e)
 		removeSymlinks(home)
 		removeRTKData(home)
@@ -253,19 +239,7 @@ func stopAllProcesses() {
 	if requestGracefulDaemonShutdown(2 * time.Second) {
 		waitForTrackedDaemonExit(11 * time.Second)
 	}
-	health.StopAll()
-	// Cross-platform: terminate every recorded PID (daemon + managed services).
-	procutil.StopAllTracked(DwytHome)
-	// Unix best-effort fallback for pre-PID-file installs.
-	if runtime.GOOS != "windows" {
-		exe, _ := os.Executable()
-		_ = exec.Command("pkill", "-f", exe+" daemon").Run()
-		_ = exec.Command("pkill", "-f", "dwyt.*daemon").Run()
-		_ = exec.Command("pkill", "-f", filepath.Join(DwytBin, "codebase-memory-mcp")).Run()
-		_ = exec.Command("pkill", "-f", filepath.Join(DwytBin, "headroom")).Run()
-		_ = exec.Command("pkill", "-f", filepath.Join(DwytBin, "rtk")).Run()
-	}
-	time.Sleep(500 * time.Millisecond)
+	stopDaemonProcess()
 	fmt.Println("  ✓ Processes stopped")
 }
 
