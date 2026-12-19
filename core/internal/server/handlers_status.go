@@ -831,16 +831,24 @@ func estimateObsidianTokenSavings(files int, totalBytes int64) (saved, used int6
 // code by hand. One lookup surfaces only a bounded slice of the graph, so the
 // per-call saving scales with graph size but is capped — it must never claim
 // the whole graph's worth of tokens per call.
+// codebaseCallEstimate prices one observed codebase graph lookup, not one
+// indexed repository. A compact graph query resolves a handful of relevant
+// symbols; the manual alternative it avoids is locating and skimming those
+// definitions. The cap reflects that: eight symbol-level reads (~64 tokens
+// each) minus the ~120-token cost of the query itself — a deliberately
+// conservative net figure. Earlier constants (25 nodes × 72 tokens) assumed
+// every lookup replaced a full multi-file exploration and inflated the
+// ledger ~4×; per-lookup savings are now bounded near 400 tokens.
 func codebaseCallEstimate(nodes, edges int) (saved, used int64) {
 	if nodes <= 0 && edges <= 0 {
 		return 0, 0
 	}
 	avoided := int64(nodes)
-	if avoided > 25 {
-		avoided = 25
+	if avoided > 8 {
+		avoided = 8
 	}
-	used = 150
-	saved = avoided*72 - used
+	used = 120
+	saved = avoided*64 - used
 	if saved < 0 {
 		saved = 0
 	}

@@ -49,10 +49,10 @@ try {
       await loaded
       await memoryLoaded
       await page.getByText('RTK', { exact: true }).first().waitFor()
-      assert.equal(await page.locator('.tools-grid > details[open]').count(), 6, 'tool and session cards start open')
+      assert.equal(await page.locator('.tools-grid > details[open]').count(), 0, 'tool and session cards start closed')
       assert.equal(await page.locator('details.card:has-text("Savings distribution"), details.card:has-text("Distribuição de economia")').first().getAttribute('open'), '', 'savings distribution starts open')
       const loadDiagnostics = page.locator('details.card:has-text("Diagnostics"), details.card:has-text("Diagnóstico")').first()
-      assert.equal(await loadDiagnostics.getAttribute('open'), '', 'diagnostics starts open')
+      assert.equal(await loadDiagnostics.getAttribute('open'), null, 'diagnostics starts closed')
 
       const dashboardSetup = page.locator('.app-head').getByRole('button', { name: /Setup/ })
       await dashboardSetup.click()
@@ -78,10 +78,7 @@ try {
       assert.equal(new URL(page.url()).hash.split('?')[0], '#/dashboard')
       assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('project'), context.active_project)
 
-      await page.waitForFunction(() => document.querySelectorAll('.tools-grid > details[open] .tech-details[open]').length === 5,
-        undefined, { timeout: 6000 })
       if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-dashboard-default.png`, fullPage: true })
-      await page.getByRole('button', { name: /Collapse all|Recolher tudo/ }).click()
 
       // Screenshot + geometry checks
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
@@ -91,9 +88,21 @@ try {
       const dashboardAxe = await new AxeBuilder({ page }).analyze()
       for (const v of dashboardAxe.violations) issues.push(`${width} ${lang} dashboard axe: ${v.id} ×${v.nodes.length}`)
 
+      await page.getByRole('button', { name: /Expand all|Expandir tudo/ }).click()
+      await page.waitForFunction(() => document.querySelectorAll('.tools-grid > details[open] .tech-details[open]').length === 5,
+        undefined, { timeout: 6000 })
+      const expandedAxe = await new AxeBuilder({ page }).analyze()
+      for (const v of expandedAxe.violations) issues.push(`${width} ${lang} expanded dashboard axe: ${v.id} ×${v.nodes.length}`)
+      if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-expanded.png`, fullPage: true })
+      if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) {
+        issues.push(`${width} ${lang} expanded dashboard: overflow`)
+      }
+      await page.getByRole('button', { name: /Collapse all|Recolher tudo/ }).click()
+      assert.equal(await page.locator('.tools-grid > details[open]').count(), 0)
+
       if (width === 1440) {
         const cards = page.locator('.tools-grid > details')
-        // ensure the default state, then collapse Obsidian and check the pair realigns
+        // from the collapsed default, open only Obsidian and check the pair realigns
         await cards.nth(3).evaluate(el => { el.open = true })
         await page.waitForFunction(() => {
           const cards = document.querySelectorAll('.tools-grid > details')
@@ -121,14 +130,6 @@ try {
 
       await page.getByRole('button', { name: /Expand all|Expandir tudo/ }).click()
       assert.equal(await page.locator('.tools-grid > details[open]').count(), 6)
-      await page.waitForFunction(() => document.querySelectorAll('.tools-grid > details[open] .tech-details[open]').length === 5,
-        undefined, { timeout: 6000 })
-      const expandedAxe = await new AxeBuilder({ page }).analyze()
-      for (const v of expandedAxe.violations) issues.push(`${width} ${lang} expanded dashboard axe: ${v.id} ×${v.nodes.length}`)
-      if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-expanded.png`, fullPage: true })
-      if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) {
-        issues.push(`${width} ${lang} expanded dashboard: overflow`)
-      }
       await page.getByRole('button', { name: /Collapse all|Recolher tudo/ }).click()
       assert.equal(await page.locator('.tools-grid > details[open]').count(), 0)
 
@@ -178,11 +179,14 @@ try {
         assert.equal(await distribution.getAttribute('open'), '')
         assert.ok(await page.locator('.treemap, .strip.info').count() >= 1)
 
-        // diagnostics starts open; changing the window refetches its real series
+        // diagnostics starts closed; opening it fetches its real series, and
+        // changing the window refetches it
         const diagnostics = page.locator('details.card:has-text("Diagnostics"), details.card:has-text("Diagnóstico")').first()
+        assert.equal(await diagnostics.getAttribute('open'), null, 'diagnostics stays closed until opened')
         assert.match(await diagnostics.locator(':scope > summary .card-title').innerText(), /^(Diagnostics|Diagnóstico)$/)
         const activityLoaded = page.waitForResponse(r => r.url().includes('/telemetry/timeseries') && r.url().includes('window=24h') && r.ok())
         const updated = page.waitForResponse(r => r.url().includes('/tool-details?') && r.url().includes('window=24h'))
+        await diagnostics.locator(':scope > summary').click()
         await page.getByRole('button', { name: '24h', exact: true }).click()
         await Promise.all([activityLoaded, updated])
 
@@ -292,6 +296,11 @@ try {
       const detail = n => ({ tokens_saved: n, scope: 'project', provenance: { tokens_saved: 'observed' }, repos: [], uptime_secs: 0, uptime_label: '' })
       return route.fulfill({ json: { 'codebase-memory-mcp': detail(9900), rtk: detail(100), headroom: { ...detail(50000), scope: 'global' }, obsidian: detail(0) } })
     }
+    if (url.pathname === '/api/telemetry/summary') {
+      // The optimizer enters the distribution from the request ledger, not
+      // from toolDetails: observed avoided tokens for the same project+window.
+      return route.fulfill({ json: { available: true, summary: { avoided_tokens: 500, provenance: { avoided_tokens: 'observed' }, coverage: { cost_reported_requests: 1 } } } })
+    }
     if (url.pathname === '/api/telemetry/timeseries') {
       return route.fulfill({ json: { window: '6h', bucket_secs: 60, buckets: 1, points: [{ t: 1, input: 100, saved: 25, requests: 1 }] } })
     }
@@ -299,12 +308,16 @@ try {
   })
   await fixturePage.goto(`${base.origin}/#/dashboard?${new URLSearchParams({ reload: '0', project: context.active_project })}`)
   await fixturePage.locator('.treemap-seg').first().waitFor({ state: 'attached' })
+  // The optimizer segment arrives with the telemetry summary fetch, which
+  // resolves independently of tool-details.
+  await fixturePage.waitForFunction(() => document.querySelectorAll('.treemap-seg').length === 3, undefined, { timeout: 6000 })
   await fixturePage.locator('details.card:has(.treemap)').evaluate(el => { el.open = true })
   const segments = await fixturePage.locator('.treemap-seg').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().width))
-  assert.equal(segments.length, 2)
+  assert.equal(segments.length, 3)
   assert.ok(Math.abs(segments[0] / segments[1] - 99) < 2, `99:1 treemap was distorted: ${segments}`)
   const legend = await fixturePage.locator('.legend-value').allTextContents()
-  assert.deepEqual(legend, ['10K · 99%', '100 · 1%', '—', '0 · 0%'])
+  // codebase 9900 + rtk 100 + optimizer 500 (request ledger) = 10500
+  assert.deepEqual(legend, ['10K · 94%', '100 · 1%', '—', '—', '500 · 5%'])
   await fixturePage.locator('details.card:has-text("Diagnostics")').first().evaluate(el => { el.open = true })
   await fixturePage.locator('.spark-bar.saved').waitFor()
   const inputHeight = (await fixturePage.locator('.spark-bar.input').boundingBox()).height
@@ -312,6 +325,8 @@ try {
   assert.ok(inputHeight > 0 && Math.abs(savedHeight / inputHeight - 0.25) < 0.01, 'sparkbars must share one scale')
 
   const tools = fixturePage.locator('.tools-grid > details')
+  // Action buttons live inside the card bodies; tool cards start collapsed.
+  await fixturePage.getByRole('button', { name: /Expand all|Expandir tudo/ }).click()
   for (const [card, name, endpoint, method] of [
     [0, /Open Graph/, '/api/codebase/open-ui', 'POST'],
     [2, /Open Stats/, '/api/headroom/stats-url', 'GET'],

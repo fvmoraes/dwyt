@@ -28,7 +28,7 @@ export default function CardRTK({ indexPath, repoName, t, component, getDetail, 
   const pctKnown = scoped && det?.without_dwyt_tokens != null && det.without_dwyt_tokens > 0 && det.pct_saved != null
 
   return (
-    <details className="card" open>
+    <details className="card">
       <summary>
         <CardHeader icon="❯" label={t.terminalOptimized} color="var(--sky)" state={state} badgeText={b} />
         <CardPeek value={saved} label={t.tokensSavedLabel} side={fmtUptimeFromDet(det) || undefined} />
