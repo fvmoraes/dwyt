@@ -589,3 +589,17 @@ platforms.
 - [RTK](https://github.com/rtk-ai/rtk)
 - [Headroom](https://github.com/chopratejas/headroom)
 - [Obsidian](https://obsidian.md) — Project vault
+
+---
+
+## Built with
+
+DWYT is developed with AI coding agents as first-class collaborators:
+
+| | Tool | Developer | Role |
+|---|---|---|---|
+| <img src="https://github.com/openai.png" width="28" alt="OpenAI"> | **[Codex](https://github.com/openai/codex)** | [OpenAI](https://github.com/openai) | Coding agent |
+| <img src="https://github.com/zai-org.png" width="28" alt="Z.ai"> | **[GLM](https://github.com/zai-org/GLM-5)** | [Z.ai](https://github.com/zai-org) | Coding agent |
+| <img src="https://github.com/anthropics.png" width="28" alt="Anthropic"> | **[Claude](https://github.com/anthropics)** | [Anthropic](https://github.com/anthropics) | Coding agent |
+
+Their contributions are recorded in the commit history through `Co-Authored-By` trailers — which is why Claude also appears in the sidebar contributors list.
