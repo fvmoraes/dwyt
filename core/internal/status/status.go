@@ -83,6 +83,11 @@ type HeadroomMetrics struct {
 const defaultHeadroomPort = 8787
 const defaultCodebasePort = 9749
 
+// codebaseUIPath is the only reliable liveness endpoint of the codebase
+// daemon's HTTP surface. CBM serves its graph UI (CBM Lens) on the root path
+// and has no /health route.
+const codebaseUIPath = "/"
+
 const toolProbeTimeout = 2 * time.Second
 
 var headroomPort atomic.Int64
@@ -159,7 +164,10 @@ func PollAllWithPaths(codebaseBin, rtkBin, headroomBin string, hasObsidianVault 
 func pollCBMCPPath(bin string) ToolStatus {
 	port := CodebasePort()
 	ts := ToolStatus{Name: "codebase-memory-mcp", Status: StateNotInstalled, State: StateNotInstalled}
-	if health.ProbeURL(fmt.Sprintf("http://127.0.0.1:%d/health", port)) {
+	// The CBM HTTP surface has no /health route: readiness is the graph UI
+	// root answering 200. Probing /health here mislabeled a healthy daemon as
+	// port_open_no_health and made every poll request a 404 in the daemon log.
+	if health.ProbeURL(fmt.Sprintf("http://127.0.0.1:%d%s", port, codebaseUIPath)) {
 		ts.Status = StateOnline
 		ts.State = StateOnline
 		ts.Running = true
@@ -168,13 +176,13 @@ func pollCBMCPPath(bin string) ToolStatus {
 		ts.Details = fmt.Sprintf("UI on port %d", port)
 		return ts
 	}
-	if health.ProbePort(port) {
+	if health.IsPortOccupied(port) {
 		ts.Status = StatePortOpenNoHealth
 		ts.State = StatePortOpenNoHealth
 		ts.Running = false
 		ts.Healthy = false
 		ts.Port = port
-		ts.Details = fmt.Sprintf("port %d occupied but healthcheck failed", port)
+		ts.Details = fmt.Sprintf("port %d occupied but the graph UI root did not answer", port)
 		return ts
 	}
 
@@ -478,7 +486,9 @@ func HealthStatus(dwytBin string) map[string]ServiceState {
 
 	// codebase: MCP server launched on-demand by clients, not a persistent service
 	bin := platform.DWYTLauncherPath(dwytBin, "codebase-memory-mcp")
-	if health.ProbeURL("http://127.0.0.1:9749/health") {
+	// Readiness is the graph UI root (CBM has no /health route), on the
+	// published effective port — never a hardcoded endpoint.
+	if health.ProbeURL(fmt.Sprintf("http://127.0.0.1:%d%s", CodebasePort(), codebaseUIPath)) {
 		states["codebase-memory-mcp"] = StateOnline
 	} else if _, err := os.Stat(bin); err != nil {
 		states["codebase-memory-mcp"] = StateNotInstalled

@@ -126,9 +126,14 @@ type DashboardServer struct {
 	// startupTasksOverride replaces the real task list in tests; startupDone
 	// closes when the loop finishes.
 	startupTasksOverride []startupTask
-	startupDone          <-chan struct{}
-	startupCancel        context.CancelFunc
-	startupStarted       time.Time
+	// managedServicesOverride replaces the production managed-service policy
+	// in tests. Fixtures that exercise the SPAWN path must install a policy
+	// without identity validation (or without adopt ports) so the reconciler
+	// cannot adopt the developer machine's real codebase daemon instead.
+	managedServicesOverride []ManagedService
+	startupDone             <-chan struct{}
+	startupCancel           context.CancelFunc
+	startupStarted          time.Time
 
 	// lifecycleMu serializes Start, post-bind service activation and Shutdown.
 	// All WaitGroup additions happen while Start holds this lock and before the

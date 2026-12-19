@@ -64,6 +64,14 @@ type ManagedService struct {
 	HealthURL            func() string
 	ValidateIdentity     func(context.Context, string) (bool, error)
 	PublishEffectivePort func(int)
+	// AdoptPorts lists additional candidate ports for endpoint discovery
+	// during adoption. The upstream codebase daemon keeps its UI port in its
+	// own persisted settings, so the endpoint DWYT last knew about can go
+	// stale (custom port, occupied default, upgrade migration). Adoption
+	// scans these bounded candidates instead of spawning a duplicate process
+	// on a port the daemon will never bind. Nil keeps the single-endpoint
+	// behavior.
+	AdoptPorts func() []int
 }
 
 // nextBackoff returns the wait after the Nth failed start. The sequence is
@@ -689,37 +697,87 @@ func (rc *ServiceReconciler) reconcilePolicy(ctx context.Context, policy *svcPol
 	return status, err
 }
 
+// adoptEndpoints returns the bounded, de-duplicated candidate endpoints for
+// identity-validated adoption. The HealthURL endpoint comes first so the
+// published effective port stays the fast path; AdoptPorts candidates follow
+// in declared order. The candidate list is capped to keep a reconcile pass
+// bounded even when a range is misconfigured.
+func adoptEndpoints(service ManagedService) []string {
+	endpoints := make([]string, 0, 6)
+	seen := make(map[string]bool, 6)
+	add := func(port int) {
+		if port <= 0 || port > 65535 {
+			return
+		}
+		endpoint := fmt.Sprintf("http://127.0.0.1:%d", port)
+		if seen[endpoint] {
+			return
+		}
+		seen[endpoint] = true
+		endpoints = append(endpoints, endpoint)
+	}
+	if primary := serviceURL(service); primary != "" {
+		if !seen[primary] {
+			seen[primary] = true
+			endpoints = append(endpoints, primary)
+		}
+		if port := portFromHealthURL(primary); port > 0 {
+			seen[fmt.Sprintf("http://127.0.0.1:%d", port)] = true
+		}
+	}
+	if service.AdoptPorts != nil {
+		for _, port := range service.AdoptPorts() {
+			if len(endpoints) >= 8 {
+				break
+			}
+			add(port)
+		}
+	}
+	return endpoints
+}
+
 func (rc *ServiceReconciler) tryAdopt(ctx context.Context, policy *svcPolicy) (bool, *procman.ServiceStatus, error) {
 	service := policy.service
-	endpoint := serviceURL(service)
-	if endpoint == "" || service.ValidateIdentity == nil {
+	if service.ValidateIdentity == nil {
 		return false, nil, nil
 	}
-	valid, err := service.ValidateIdentity(ctx, endpoint)
-	if err != nil {
-		return false, nil, err
+	var firstErr error
+	for _, endpoint := range adoptEndpoints(service) {
+		valid, err := service.ValidateIdentity(ctx, endpoint)
+		if err != nil {
+			// A failed read on one candidate must not hide a healthy
+			// service on another; remember the error and keep scanning.
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if !valid {
+			continue
+		}
+		port := portFromHealthURL(endpoint)
+		if port == 0 {
+			port = service.RequestedPort
+		}
+		status := &procman.ServiceStatus{
+			Name: service.Name, Status: "online", State: svcHealthy,
+			Running: true, Healthy: true, Port: port,
+		}
+		rc.mu.Lock()
+		rc.transitionLocked(policy, svcHealthy, rc.clock())
+		policy.ownership = ownershipAdopted
+		policy.effectivePort = port
+		policy.failCount = 0
+		policy.attempt = 0
+		policy.nextRetry = time.Time{}
+		rc.mu.Unlock()
+		rc.publish(policy, status)
+		return true, status, nil
 	}
-	if !valid {
-		return false, nil, nil
+	if firstErr != nil {
+		return false, nil, firstErr
 	}
-	port := portFromHealthURL(endpoint)
-	if port == 0 {
-		port = service.RequestedPort
-	}
-	status := &procman.ServiceStatus{
-		Name: service.Name, Status: "online", State: svcHealthy,
-		Running: true, Healthy: true, Port: port,
-	}
-	rc.mu.Lock()
-	rc.transitionLocked(policy, svcHealthy, rc.clock())
-	policy.ownership = ownershipAdopted
-	policy.effectivePort = port
-	policy.failCount = 0
-	policy.attempt = 0
-	policy.nextRetry = time.Time{}
-	rc.mu.Unlock()
-	rc.publish(policy, status)
-	return true, status, nil
+	return false, nil, nil
 }
 
 func (rc *ServiceReconciler) finishExplicitOperation(policy *svcPolicy, status *procman.ServiceStatus, err error) {

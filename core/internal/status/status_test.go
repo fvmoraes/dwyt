@@ -86,11 +86,14 @@ func TestPollCBMCPUsesEffectivePort(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/health" {
+		// CBM has no /health route: the graph UI root is the readiness
+		// endpoint, and /health must stay a 404 exactly like the real daemon.
+		if r.URL.Path == "/health" {
 			http.NotFound(w, r)
 			return
 		}
-		w.WriteHeader(http.StatusOK)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html><title>CBM Lens Beta</title></html>"))
 	}))
 	server.Listener = listener
 	server.Start()
@@ -108,6 +111,30 @@ func TestPollCBMCPUsesEffectivePort(t *testing.T) {
 	tool := all.Tools[0]
 	if tool.Status != StateOnline || tool.Port != port {
 		t.Fatalf("codebase status = %+v, want healthy service on effective port %d", tool, port)
+	}
+}
+
+func TestPollCBMCPReportsPortOpenWithoutUIRoot(t *testing.T) {
+	// Occupied port with no HTTP root answer must stay port_open_no_health:
+	// a bare TCP listener is not a healthy codebase UI.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	port := listener.Addr().(*net.TCPAddr).Port
+
+	previous := CodebasePort()
+	SetCodebasePort(port)
+	t.Cleanup(func() { SetCodebasePort(previous) })
+
+	all := PollAllWithPaths("", "", "", false)
+	if len(all.Tools) == 0 {
+		t.Fatal("status poll returned no tools")
+	}
+	tool := all.Tools[0]
+	if tool.Status != StatePortOpenNoHealth || tool.Port != port {
+		t.Fatalf("codebase status = %+v, want port_open_no_health on %d", tool, port)
 	}
 }
 

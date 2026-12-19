@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -269,6 +270,28 @@ func TestAPIServicesStartStopAllUpdatesRuntimeState(t *testing.T) {
 
 	runtimeState := state.Init(home)
 	ds := &DashboardServer{ProcMan: pm, RuntimeState: runtimeState, HeadroomPort: headroomPort}
+	// Isolate the spawn-path fixture from the developer machine's real
+	// codebase daemon: the production policy's identity-validated adoption
+	// recognizes CBM Lens on 9749 and would adopt it instead of exercising
+	// the spawned helper. No identity validator = adoption disabled here.
+	ds.managedServicesOverride = []ManagedService{
+		{
+			Name:          "codebase",
+			AutoStart:     true,
+			RequestedPort: codebasePort,
+			HealthURL: func() string {
+				return fmt.Sprintf("http://127.0.0.1:%d%s", codebasePort, codebaseHealthPath)
+			},
+		},
+		{
+			Name:          "headroom",
+			AutoStart:     false,
+			RequestedPort: headroomPort,
+			HealthURL: func() string {
+				return fmt.Sprintf("http://127.0.0.1:%d/health", headroomPort)
+			},
+		},
+	}
 	start := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(start)
 	c.Request = httptest.NewRequest(http.MethodPost, "/api/services/start-all", nil)

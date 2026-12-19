@@ -533,8 +533,9 @@ Managed by the internal **ProcessManager**:
 - **Start**: immediate healthcheck followed by 500 ms polling, using the shared 60 s (Linux/macOS) or 120 s (Windows) startup budget
 - **Stop**: terminates the managed process tree; Windows uses `taskkill /F /T`
 - **Logs**: `~/.dwyt/logs/codebase-stdout.log` + `codebase-stderr.log`
-- **Dynamic port**: if 9749 is occupied, tries 9750 through 9753
-- **stdin**: kept open via pipe (Codebase is an MCP server, exits on EOF)
+- **Endpoint discovery**: the daemon owns its UI port (persisted by codebase-memory-mcp, default 9749). Before spawning, DWYT probes the requested port and the 9749–9753 fallback range with identity validation (CBM Lens UI title) and adopts the healthy daemon instead of starting a duplicate; the discovered endpoint is published to status, Open Graph and diagnostics
+- **Readiness**: the graph UI root (`/`) answering 200. The daemon has no `/health` route
+- **stdin**: kept open via pipe (the spawned process is the session keeper of the daemon; it exits on EOF)
 
 **Indexing**: on-demand only. Click "Index" in the UI. Progress is polled every 2 seconds.
 

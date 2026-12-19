@@ -172,6 +172,11 @@ func New(port int, dwytBin, dwytHome, releaseVersion string) *DashboardServer {
 	sources := rs.ToolSourcesSnapshot()
 	codebaseBin := toolPathFor(dwytBin, toolsource.ToolCodebase, sources)
 	procmanInstance.Register("codebase", codebaseBin, codebaseHealthPath, 9749, codebaseProcessArgs()...)
+	// The codebase daemon's lifetime is tied to its committed MCP clients
+	// (upstream session management). The process DWYT spawns is the session
+	// keeper of the UI it manages, so its stdin must stay open; closing it
+	// after the healthcheck disconnects the session and stops the daemon.
+	procmanInstance.SetKeepStdin("codebase", true)
 
 	// Obsidian MCP stdio validation moved to a background task
 	// (taskObsidianMCPValidation in startup.go).

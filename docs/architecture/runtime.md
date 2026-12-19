@@ -63,7 +63,7 @@ is degraded. The dashboard reports both facts instead of forcing one color.
 | Component | Requested port | Fallback / publication |
 |---|---:|---|
 | Dashboard | 2737 | The Core binds this before optional work begins. |
-| Codebase | 9749 | Tries 9750–9753 when occupied; the effective port is stored in runtime state. |
+| Codebase | 9749 | The daemon serves the UI on the port persisted by codebase-memory-mcp (default 9749). DWYT probes 9749–9753 with identity validation and adopts the healthy daemon; the discovered endpoint is published to runtime state. |
 | Headroom | 8787 | Tries 8788–8791 when occupied; the effective port is written to runtime state, dashboard, and managed `env.sh` or `env.ps1`. |
 
 The same lifecycle contract applies on Linux, macOS, and Windows. Platform-specific
