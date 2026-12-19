@@ -35,6 +35,10 @@ export default function CardOptimizer({ t, badge, payload, onHousekeeper }: Prop
   const state: ToolState = payload?.available ? 'active' : 'inactive'
   const b = badge(state)
   const avoided = metricText(summary?.avoided_tokens, summary?.provenance?.avoided_tokens)
+  const reduction = summary?.context_reduction_pct
+  const reductionSource = summary?.provenance?.context_reduction_pct
+  const cacheHit = summary?.cache_hit_pct
+  const cacheSource = summary?.provenance?.cache_hit_pct
 
   const preview = async (apply: boolean) => {
     setBusy(true)
@@ -54,16 +58,16 @@ export default function CardOptimizer({ t, badge, payload, onHousekeeper }: Prop
       : '-'
 
   return (
-    <details className="card">
+    <details className="card" open>
       <summary>
         <CardHeader icon="⚡" label={t.optimizerTitle} color="var(--yellow)" state={state} badgeText={b} />
         <CardPeek value={avoided} label={t.optimizerAvoidedTokens} side={capability?.state} />
       </summary>
-      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+      <div className="card-body">
         <div className="metrics-3">
-          <Metric label={t.optimizerAvoidedTokens} value={avoided} color="var(--yellow)" underline />
-          <Metric label={t.optimizerContextReduction} value={pct(summary?.context_reduction_pct, summary?.provenance?.context_reduction_pct)} />
-          <Metric label={t.optimizerCacheHit} value={pct(summary?.cache_hit_pct, summary?.provenance?.cache_hit_pct)} />
+          <Metric label={t.optimizerAvoidedTokens} value={avoided} color="var(--yellow)" />
+          <Metric label={t.optimizerContextReduction} value={pct(reduction, reductionSource)} percent={isKnownSource(reductionSource) ? reduction : null} color="var(--mauve)" />
+          <Metric label={t.optimizerCacheHit} value={pct(cacheHit, cacheSource)} percent={isKnownSource(cacheSource) ? cacheHit : null} color="var(--blue)" />
         </div>
         <Hr />
         <Row label={t.optimizerCacheControl} value={capability?.state ?? '-'} title={capability?.note || t.optimizerCacheControlHint} />
@@ -101,7 +105,7 @@ export default function CardOptimizer({ t, badge, payload, onHousekeeper }: Prop
           <button className="btn-xs" disabled={busy} onClick={() => preview(true)}>{t.optimizerRunCleanup}</button>
         </div>
         {report && (
-          <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 8, lineHeight: 1.5 }}>
+          <div className="result-text">
             <div>
               {report.dry_run ? t.optimizerDryRunPrefix : t.optimizerAppliedPrefix}{' '}
               {t.optimizerReportLine
@@ -141,7 +145,7 @@ function estimatedCost(summary: TelemetrySummary | undefined): string {
 // unsupported source means "not measured", which must never be shown as 0%.
 function pct(value: number | null | undefined, source?: string): string {
   if (value === null || value === undefined || !isKnownSource(source)) return '-'
-  return `${value.toFixed(1)}%`
+  return `${source === 'estimated' ? '~' : ''}${value.toFixed(1)}%`
 }
 
 // usd renders an observed cost. It requires at least one request to have

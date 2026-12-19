@@ -13,7 +13,7 @@ import CardObsidian from '../components/CardObsidian'
 import CardOptimizer from '../components/CardOptimizer'
 import CardSession from '../components/CardSession'
 import VaultMigrationCard from '../components/VaultMigrationCard'
-import { Metric, Strip } from '../components/CardParts'
+import { Metric, RatioMeter, Strip } from '../components/CardParts'
 import { fmtKnown, isKnownSource, metricText } from '../utils'
 import { logColor } from '../utils'
 import { useLang } from '../LangContext'
@@ -107,7 +107,9 @@ export default function Dashboard() {
   const [kiroPower, setKiroPower] = useState<api.KiroPowerStatus | null>(null)
   const [netSavings, setNetSavings] = useState<api.NetSavingsReport | null>(null)
   const [refreshingKiroPower, setRefreshingKiroPower] = useState(false)
-  const [allOpen, setAllOpen] = useState(false)
+  // Cards start open (the packed layout reads best that way); Collapse all
+  // still lets users fold the whole grid.
+  const [allOpen, setAllOpen] = useState(true)
   // Defaults the product promises: auto-refresh every 10s and a 6h window.
   const reloadSecs = parseInt(searchParams.get('reload') || '10', 10)
   const savingsWindow = searchParams.get('window') || '6h'
@@ -117,6 +119,37 @@ export default function Dashboard() {
   const selectedProjectRef = useRef(indexPath)
   const generation = useRef(0)
   const toolsGridRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const grid = toolsGridRef.current
+    if (!grid || typeof ResizeObserver === 'undefined') return
+
+    const cards = Array.from(grid.querySelectorAll<HTMLDetailsElement>(':scope > details'))
+    const layout = () => {
+      if (!cards.some(card => card.open)) {
+        grid.removeAttribute('data-packed')
+        return
+      }
+
+      // Measure everything before writing positions. Each stack follows the
+      // original column, so the DOM order and mobile layout stay intact.
+      const gap = parseFloat(getComputedStyle(grid).rowGap)
+      const heights = cards.map(card => card.offsetHeight)
+      const columnEnds = [0, 0]
+      cards.forEach((card, index) => {
+        const column = index % 2
+        card.style.setProperty('--tool-card-offset', `${columnEnds[column]}px`)
+        columnEnds[column] += heights[index] + gap
+      })
+      grid.style.setProperty('--tools-packed-height', `${Math.max(...columnEnds) - gap}px`)
+      grid.setAttribute('data-packed', '')
+    }
+
+    const observer = new ResizeObserver(layout)
+    cards.forEach(card => observer.observe(card, { box: 'border-box' }))
+    return () => observer.disconnect()
+  }, [])
+
   const selectProject = useCallback((path: string) => {
     if (selectedProjectRef.current === path) return
     selectedProjectRef.current = path
@@ -367,7 +400,7 @@ export default function Dashboard() {
 
   function toggleAllTools() {
     const next = !allOpen
-    toolsGridRef.current?.querySelectorAll('details').forEach(d => { (d as HTMLDetailsElement).open = next })
+    toolsGridRef.current?.querySelectorAll<HTMLDetailsElement>(':scope > details').forEach(d => { d.open = next })
     setAllOpen(next)
   }
 
@@ -394,11 +427,11 @@ export default function Dashboard() {
 
   // Distribution segments: only tools with a known scoped contribution enter
   // the map; unknown tools appear in the legend as "-" instead of being drawn.
-  const toolColors: Record<string, { color: string; bg: string }> = {
-    'codebase-memory-mcp': { color: 'var(--green)', bg: 'rgba(166, 227, 161, 0.12)' },
-    rtk: { color: 'var(--sky)', bg: 'rgba(137, 220, 235, 0.12)' },
-    headroom: { color: 'var(--peach)', bg: 'rgba(250, 179, 135, 0.12)' },
-    obsidian: { color: 'var(--mauve)', bg: 'rgba(203, 166, 247, 0.12)' },
+  const toolColors: Record<string, string> = {
+    'codebase-memory-mcp': 'var(--green)',
+    rtk: 'var(--sky)',
+    headroom: 'var(--peach)',
+    obsidian: 'var(--mauve)',
   }
   const legendOrder = ['codebase-memory-mcp', 'rtk', 'headroom', 'obsidian']
   const legendNames: Record<string, string> = {
@@ -412,23 +445,22 @@ export default function Dashboard() {
       const det = details[name]
       const source = det?.provenance?.tokens_saved
       if (!det || det.scope !== 'project' || !isKnownSource(source)) return null
-      return { name, saved: det.tokens_saved, ...(toolColors[name]) }
+      return { name, saved: det.tokens_saved, color: toolColors[name] }
     })
-    .filter((s): s is { name: string; saved: number; color: string; bg: string } => !!s && s.saved > 0)
-    .sort((a, b) => b.saved - a.saved)
+    .filter((s): s is { name: string; saved: number; color: string } => !!s && s.saved > 0)
   const segmentSum = segments.reduce((a, s) => a + s.saved, 0)
 
   return (
     <>
       <Sidebar open={sidebarOpen} onToggle={setSidebarOpen} projects={sidebarPjs} onProjectsLoaded={setSidebarPjs} />
-      <main className="app">
+      <main className="app dashboard-page">
       <header className="app-head">
         <h1 className="brand">
           <Logo size={22} showText />
-          {releaseVersion && <span className="badge-release">{releaseVersion}</span>}
         </h1>
         <div className="head-actions">
           <div className="tabs" role="group" aria-label={t.auto}>
+            <span className="filter-label" aria-hidden="true">{t.auto}</span>
             {RELOAD_OPTIONS.map(o => (
               <button key={o.value} className="tab" aria-pressed={reloadSecs === o.value} onClick={() => setReload(o.value)}>{o.label}</button>
             ))}
@@ -458,16 +490,19 @@ export default function Dashboard() {
             {projectCtx.project_state?.id && (
               <span className="badge-id" data-testid="active-project-hash" title={projectCtx.project_state.id}>{projectCtx.project_state.id}</span>
             )}
-            {isIndexed && <span className="badge-ok"><i className="dot online" aria-hidden="true" />{t.indexedLabel}</span>}
             <span className="badge-ok"><i className="dot online" aria-hidden="true" />{t.protectedLabel}</span>
             {obsidianMemories && (
               <span className="badge-id">{fmtKnown(obsidianCount)} {t.memories}</span>
             )}
           </div>
+          {(releaseVersion || isIndexed) && (
+            <div className="project-badges project-end">
+              {releaseVersion && <span className="badge-release">{t.releaseLabel} {releaseVersion}</span>}
+              {isIndexed && <span className="badge-ok">{t.indexedLabel}</span>}
+            </div>
+          )}
         </section>
       )}
-
-      <VaultMigrationCard t={t} />
 
       {versionCheck?.update_available && (
         <Strip kind="warn">
@@ -482,10 +517,12 @@ export default function Dashboard() {
       )}
       {versionCheck?.update_available && showUpdateInstructions && (
         <Strip kind="info">
-          <code className="mono" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>{versionCheck.install_command}</code>
+          <code className="update-command">{versionCheck.install_command}</code>
           <span style={{ color: 'var(--text-3)' }}>{t.updateCommandHelp}</span>
         </Strip>
       )}
+
+      <VaultMigrationCard t={t} />
 
       {!searchParams.get('project') && projectCtx.projects && projectCtx.projects.length > 0 && (
         <details className="card">
@@ -493,9 +530,8 @@ export default function Dashboard() {
             <div className="card-head">
               <span className="card-icon" aria-hidden="true">▦</span>
               <span className="card-title">{t.allRepos}</span>
-              <span />
               <span className="card-status">{projectCtx.projects.length}</span>
-              <span className="chevron" aria-hidden="true">▶</span>
+              <span className="chevron" aria-hidden="true" />
             </div>
           </summary>
           <div style={{ padding: '10px var(--pad) var(--pad)', display: 'grid', gap: 4 }}>
@@ -514,21 +550,23 @@ export default function Dashboard() {
         </details>
       )}
 
-      <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="section-title">
-          <span>{t.tokenOverviewTitle}</span>
+      <section className="section-stack" aria-label={t.tokenOverviewTitle}>
+        <div className="filter-line">
+          <span className="filter-label" aria-hidden="true">{t.savingsWindow}</span>
           <div className="tabs" role="group" aria-label={t.savingsWindow}>
             {WINDOW_OPTIONS.map(o => (
-              <button key={o.value} className="tab" aria-pressed={savingsWindow === o.value} onClick={() => setSavingsWindow(o.value)}>{o.label}</button>
+              <button key={o.value} className="tab" aria-pressed={savingsWindow === o.value} onClick={() => setSavingsWindow(o.value)}>{o.value === 'all' ? t.windowAll : o.label}</button>
             ))}
           </div>
+          {savingsWindow !== 'all' && <span className="filter-label">{t.windowHint}</span>}
         </div>
+        <div className="card savings-panel">
         <div className="metric-tiles">
           <div className="metric-tile">
-            <Metric label={t.withoutDwyt} value={totals.withoutDwyt !== undefined ? fmtKnown(totals.withoutDwyt) : '-'} color="var(--red)" sub={totals.available ? (totals.estimated ? t.estimatedTokens : t.reportedTokens) : undefined} underline={!totals.available ? undefined : undefined} />
+            <Metric label={t.withoutDwyt} value={totals.withoutDwyt !== undefined ? fmtKnown(totals.withoutDwyt) : '-'} color="var(--red)" sub={totals.withoutDwyt !== undefined ? (totals.estimated ? t.estimatedTokens : t.reportedTokens) : undefined} />
           </div>
           <div className="metric-tile">
-            <Metric label={t.withDwyt} value={totals.withDwyt !== undefined ? fmtKnown(totals.withDwyt) : '-'} color="var(--green)" sub={totals.available ? t.tokensSpent : undefined} />
+            <Metric label={t.withDwyt} value={totals.withDwyt !== undefined ? fmtKnown(totals.withDwyt) : '-'} color="var(--green)" sub={totals.withDwyt !== undefined ? t.tokensSpent : undefined} />
           </div>
           <div className="metric-tile">
             <Metric
@@ -542,30 +580,26 @@ export default function Dashboard() {
         {!totals.available && (
           <Strip kind="info">{savingsWindow !== 'all' ? `${t.noWindowDataTitle} — ${t.noWindowDataSub}` : `${t.noDataTitle} — ${t.noDataSub}`}</Strip>
         )}
-      </section>
+        <RatioMeter label={t.totalSavings} value={savingsPct} />
 
-      <details className="card">
+      <details className="card" open>
         <summary>
           <div className="card-head">
             <span className="card-icon" aria-hidden="true">▤</span>
             <span className="card-title">{t.distributionTitle}</span>
-            <span />
             <span className="card-status num">{segmentSum > 0 ? `${totals.estimated ? '~' : ''}${fmtKnown(segmentSum)} ${t.tokensUnit}` : '-'}</span>
-            <span className="chevron" aria-hidden="true">▶</span>
+            <span className="chevron" aria-hidden="true" />
           </div>
         </summary>
-        <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+        <div className="card-body">
           {segmentSum > 0 ? (
             <>
-              <div className="treemap" role="img" aria-label={t.distributionTitle}>
+              <div className="treemap" aria-hidden="true">
                 {segments.map(s => {
                   const pct = Math.round((s.saved / segmentSum) * 100)
                   return (
-                    <div key={s.name} className="treemap-seg" title={`${legendNames[s.name]}: ${fmtKnown(s.saved)} (${pct}%)`} style={{ flex: `${s.saved} 1 0%`, background: s.bg }}>
-                      <span className="seg-name">{legendNames[s.name]}</span>
-                      <span className="seg-value num" style={{ color: s.color }}>{fmtKnown(s.saved)}</span>
-                      <span className="seg-pct">{pct}%</span>
-                    </div>
+                    <div key={s.name} className="treemap-seg" title={`${legendNames[s.name]}: ${s.saved.toLocaleString()} (${pct}%)`}
+                      style={{ flex: `${s.saved} 1 0%`, background: `color-mix(in srgb, ${s.color} 68%, var(--surface-3))` }} />
                   )
                 })}
               </div>
@@ -574,11 +608,14 @@ export default function Dashboard() {
                   const det = details[name]
                   const source = det?.provenance?.tokens_saved
                   const known = det && det.scope === 'project' && isKnownSource(source)
+                  const pct = known ? Math.round((det.tokens_saved / segmentSum) * 100) : null
                   return (
                     <div key={name} className="legend-item">
-                      <i className="legend-dot" style={{ background: toolColors[name].color }} aria-hidden="true" />
+                      <i className="legend-dot" style={{ background: toolColors[name] }} aria-hidden="true" />
                       <span className="legend-name">{legendNames[name]}</span>
-                      <span className="legend-value">{known ? (source === 'estimated' ? '~' : '') + fmtKnown(det.tokens_saved) : '-'}</span>
+                      <span className="legend-value" title={known ? det.tokens_saved.toLocaleString() : undefined}>
+                        {known ? `${source === 'estimated' ? '~' : ''}${fmtKnown(det.tokens_saved)} · ${pct}%` : '—'}
+                      </span>
                     </div>
                   )
                 })}
@@ -589,6 +626,8 @@ export default function Dashboard() {
           )}
         </div>
       </details>
+        </div>
+      </section>
 
       <DiagnosticsCard
         t={t}
@@ -607,7 +646,7 @@ export default function Dashboard() {
                 <span className="log-msg" style={{ color: logColor(msg) }}>{msg}</span>
               </div>
             ))}
-            {Object.keys(logs).length === 0 && <span style={{ color: 'var(--text-3)', fontSize: 11.5 }}>{t.loading}</span>}
+            {Object.keys(logs).length === 0 && <span className="filter-label">{t.loading}</span>}
           </div>
           {obsidianStats?.summary != null && (
             <div className="log-line">
@@ -617,7 +656,7 @@ export default function Dashboard() {
           )}
           {kiroPower && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-              <span title={kiroPower.power_dir} style={{ color: 'var(--text-3)', fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+              <span title={kiroPower.power_dir} className="filter-label log-msg">
                 <span style={{ color: 'var(--blue)', fontWeight: 600 }}>{t.kiroPower}: </span>
                 {kiroPower.installed ? t.kiroPowerInstalled : t.kiroPowerNotInstalled} · {kiroPower.activation_status || 'unknown'} · {t.kiroPowerMCPs}: codebase {kiroPower.mcps?.codebase ? 'on' : 'missing'} · obsidian {kiroPower.mcps?.obsidian ? 'on' : 'missing'}
                 {kiroPower.activation_hint ? ` · ${kiroPower.activation_hint}` : ''}
@@ -639,10 +678,10 @@ export default function Dashboard() {
         </div>
       )}
 
-      <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <section className="section-stack">
         <div className="section-title">
           <span>{t.toolsSessionTitle}</span>
-          <button className="btn-ghost" style={{ fontSize: 12 }} aria-pressed={allOpen} onClick={toggleAllTools}>
+          <button className="btn-ghost" aria-pressed={allOpen} onClick={toggleAllTools}>
             {allOpen ? t.collapseAll : t.expandAll}
           </button>
         </div>
@@ -736,7 +775,7 @@ export default function Dashboard() {
 }
 
 function fmtUptimeFromDet(det: ToolDetail | undefined): string {
-  if (!det || det.uptime_secs < 0) return ''
+  if (!det || !Number.isFinite(det.uptime_secs) || det.uptime_secs < 0) return ''
   if (det.uptime_secs === 0 && det.uptime_label) return det.uptime_label
   if (det.uptime_secs === 0) return ''
   return fmtUptime(det.uptime_secs) || ''
@@ -751,13 +790,17 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
   windowName: string
   projectPath?: string
 }) {
-  const [open, setOpen] = useState(false)
-  const [series, setSeries] = useState<Timeseries | null>(null)
+  const [open, setOpen] = useState(true)
+  const [result, setResult] = useState<{ windowName: string; projectPath?: string; series: Timeseries | null }>()
+  const current = result?.windowName === windowName && result.projectPath === projectPath ? result : undefined
+  const series = current?.series
 
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    api.getTimeseries(windowName, projectPath).then(s => { if (!cancelled) setSeries(s) }).catch(() => {})
+    api.getTimeseries(windowName, projectPath)
+      .then(series => { if (!cancelled) setResult({ windowName, projectPath, series }) })
+      .catch(() => { if (!cancelled) setResult({ windowName, projectPath, series: null }) })
     return () => { cancelled = true }
   }, [open, windowName, projectPath])
 
@@ -769,20 +812,19 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
   const hasActivity = maxInput > 0 || maxSaved > 0
 
   return (
-    <details className="card" onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}>
+    <details className="card" open onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary>
         <div className="card-head">
           <span className="card-icon" aria-hidden="true">⌗</span>
           <span className="card-title">{t.diagnosticsTitle}</span>
-          <span />
           <span className="card-status">
             {t.netSavingsLabel} <strong className="num" style={{ color: net !== '-' ? 'var(--yellow)' : undefined }}>{net}</strong>
           </span>
           <span className="chevron" aria-hidden="true">▶</span>
         </div>
       </summary>
-      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="metrics-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
+      <div className="card-body section-stack">
+        <div className="metrics-3 diagnostics-metrics">
           <Metric size="sm" label={t.diagNet} value={net} color="var(--yellow)" />
           <Metric size="sm" label={t.diagGross} value={metricText(netSavings?.gross_avoided_tokens, netSavings?.metric_provenance?.avoided_tokens)} color="var(--green)" />
           <Metric size="sm" label={t.diagSchemaTax} value={metricText(netSavings?.startup_schema_tax_tokens, netSavings?.metric_provenance?.startup_schema_tax_tokens)} color="var(--peach)" />
@@ -800,7 +842,7 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
             <span className="section-meta">{series?.window === 'all' ? '30d' : series?.window ?? windowName}</span>
           </div>
           {hasActivity ? (
-            <div className="spark" role="img" aria-label={t.activityTitle}>
+            <div className="spark" role="img" aria-label={`${t.activityTitle} (${series?.window === 'all' ? '30d' : series?.window ?? windowName}): ${t.activityInput} ${fmtKnown(points.reduce((sum, p) => sum + p.input, 0))} · ${t.activitySaved} ${fmtKnown(points.reduce((sum, p) => sum + p.saved, 0))}`}>
               {points.map((p, i) => (
                 <div key={p.t || i} className="spark-col" title={`${new Date(p.t * 1000).toLocaleTimeString()} · in ${p.input} · saved ${p.saved}`}>
                   {p.input > 0 && <div className="spark-bar input" style={{ height: `${(p.input / maxActivity) * 100}%` }} />}
@@ -809,7 +851,7 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
               ))}
             </div>
           ) : (
-            <Strip kind="info">{series ? t.noActivityData : t.loading}</Strip>
+            <Strip kind="info">{current ? t.noActivityData : t.loading}</Strip>
           )}
           <div className="legend" style={{ marginTop: 8 }}>
             <div className="legend-item"><i className="legend-dot" style={{ background: 'var(--ctp-lavender)' }} aria-hidden="true" /><span className="legend-name">{t.activityInput}</span></div>

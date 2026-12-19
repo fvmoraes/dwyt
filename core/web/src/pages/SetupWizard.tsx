@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import FileBrowser from '../components/FileBrowser'
 import Logo from '../components/Logo'
 import LangToggle from '../components/LangToggle'
-import { CardHeader, CardPeek, Metric, Strip } from '../components/CardParts'
+import { Strip } from '../components/CardParts'
 import { useLang } from '../LangContext'
 import * as api from '../api'
 
@@ -12,8 +12,6 @@ const defaultSources = (): Record<string, ToolSource> => ({
   cbmcp: { mode: 'dwyt' }, obsidian: { mode: 'dwyt' },
   headroom: { mode: 'dwyt' }, rtk: { mode: 'dwyt' },
 })
-
-const TOOL_ICONS: Record<string, string> = { cbmcp: '⌗', obsidian: '✦', headroom: '∿', rtk: '❯' }
 
 export default function SetupWizard() {
   const navigate = useNavigate()
@@ -140,10 +138,10 @@ export default function SetupWizard() {
     const done  = Object.values(installProgress).filter(isDoneStatus).length
 
     return (
-      <div className="app" style={{ maxWidth: 640, justifyContent: 'center', paddingBottom: 24 }}>
+      <main className="app install-progress">
         <Logo size={24} showText />
         <div className="section-title">
-          <span>{t.installing}</span>
+          <h1>{t.installing}</h1>
           {total > 0 && <span className="section-meta num">{done} / {total} · {pct}%</span>}
         </div>
         {total > 0 && (
@@ -151,7 +149,7 @@ export default function SetupWizard() {
             <div className="track-fill" style={{ width: `${pct}%`, background: pct === 100 ? 'var(--green)' : 'var(--blue)' }} />
           </div>
         )}
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="card progress-list" role="status">
           {Object.keys(installProgress).length === 0 ? (
             <Strip kind="info">{t.starting}</Strip>
           ) : Object.entries(installProgress).map(([tool, s]) => {
@@ -161,42 +159,37 @@ export default function SetupWizard() {
             return (
               <div key={tool} className="row">
                 <span className="card-icon" aria-hidden="true">{installIcon(s)}</span>
-                <span style={{
-                  flex: 1,
-                  fontSize: 12.5,
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  color: isActive ? 'var(--blue)' : isOk ? 'var(--text)' : isErr ? 'var(--red)' : 'var(--text-3)',
-                  fontWeight: isActive ? 600 : 450,
-                }}>{toolLabel(tool)}</span>
+                <span className="progress-tool">{toolLabel(tool)}</span>
                 <span className="row-value mono" style={{ color: isOk ? 'var(--green)' : isErr ? 'var(--red)' : isActive ? 'var(--blue)' : 'var(--text-3)' }}>{s}</span>
               </div>
             )
           })}
         </div>
-      </div>
+      </main>
     )
   }
 
   // ── Loading ────────────────────────────────────────────────────────────────
   if (!ready) {
-    return <div className="boot">{t.loading}</div>
+    return <main className="boot"><span role="status">{t.loading}</span></main>
   }
 
   const managedCount = tools.filter(id => (toolSources[id] || { mode: 'dwyt' }).mode === 'dwyt').length
 
   return (
-    <main className="app">
+    <main className="app setup-page">
       <header className="app-head">
         <Logo size={22} showText />
         <div className="head-actions">
+          <button className="btn-primary" onClick={handleSave} disabled={saving || !projectPath}>
+            {saving ? t.installing : t.install}
+          </button>
+          <button onClick={() => navigate('/dashboard?' + searchParams.toString())}>{t.dashboard}</button>
           <LangToggle />
         </div>
       </header>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div className="setup-intro">
         <h1>{t.setupTitle}</h1>
         <span className="project-sub">{t.setupSubtitle}</span>
       </div>
@@ -207,56 +200,45 @@ export default function SetupWizard() {
       {saveError && <Strip kind="error">{saveError}</Strip>}
 
       <div className="setup-stack">
-        {/* ── Project ── */}
-        <details className="card">
+        <details className="card setup-card" open>
           <summary>
-            <CardHeader icon="🗂" label={t.project} color="var(--text)" state="active" badgeText={{ icon: '', text: projectPath ? t.selectedLabel : t.noneSelected, color: projectPath ? 'var(--green)' : 'var(--text-3)' }} />
-            <CardPeek value={projectPath || '-'} label={t.projectDirectoryLabel} />
+            <SetupHeading icon="⌂" title={t.setupLocation} status={projectPath ? t.selectedLabel : t.noneSelected} />
           </summary>
-          <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', gap: 8 }}>
+          <div className="card-body setup-location">
+            <label htmlFor="setup-project">{t.projectDirectoryLabel}</label>
+            <div className="setup-input-group">
               <input
+                id="setup-project"
+                className="mono"
                 type="text"
-                aria-label={t.project}
                 value={projectPath}
+                title={projectPath}
                 onChange={e => setProjectPath(e.target.value)}
                 placeholder={t.projectPlaceholder}
-                style={{ flex: 1 }}
               />
-              <button className="icon-btn" aria-expanded={browseOpen} aria-controls="setup-file-browser"
-                onClick={() => setBrowseOpen(v => !v)} title={t.browseDirectory}>🗂</button>
-            </div>
-            <div className="row">
-              <span className="row-label">{t.projectDirectoryLabel}</span>
-              <button className="btn-ghost" style={{ fontSize: 11.5 }} aria-expanded={browseOpen}
-                onClick={() => setBrowseOpen(v => !v)}>
-                {t.browseDirectory} <span className="chevron" aria-hidden="true" style={{ display: 'inline-block', transform: browseOpen ? 'rotate(90deg)' : 'none' }}>▶</span>
+              <button aria-expanded={browseOpen} aria-controls="setup-file-browser" onClick={() => setBrowseOpen(v => !v)}>
+                {t.browseDirectory}
               </button>
             </div>
-            {browseOpen && (
-              <div id="setup-file-browser">
-                <FileBrowser onSelect={setProjectPath} selected={projectPath} initialPath={projectPath} />
-              </div>
-            )}
+            <div id="setup-file-browser" hidden={!browseOpen}>
+              {browseOpen && <FileBrowser onSelect={setProjectPath} selected={projectPath} initialPath={projectPath} />}
+            </div>
           </div>
         </details>
 
-        {/* ── Tools ── */}
-        <details className="card">
+        <details className="card setup-card" open>
           <summary>
-            <CardHeader icon="⚙" label={t.tools} color="var(--text)" state="active" badgeText={{ icon: '', text: `${tools.length} ${t.of} ${TOOLS.length} ${t.selectedSuffix}`, color: 'var(--text-3)' }} />
-            <CardPeek value={`${tools.length}/${TOOLS.length}`} label={t.selectedToolsLabel} />
+            <SetupHeading icon="⚙" title={t.tools} status={`${tools.length} ${t.of} ${TOOLS.length} ${t.selectedSuffix}`} />
           </summary>
-          <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
-            <div className="setup-tool-grid">
+          <div className="card-body setup-tool-grid">
               {TOOLS.map(tool => {
                 const source = toolSources[tool.id] || { mode: 'dwyt' as const }
                 const checked = tools.includes(tool.id)
                 const locked = tool.id === 'obsidian'
                 return (
                   <div key={tool.id} className="setup-tool">
-                    <label style={{ display: 'flex', gap: 10, flex: 1, minWidth: 0, cursor: locked ? 'not-allowed' : 'pointer', alignItems: 'flex-start' }}>
-                      <span className="check" style={{ marginTop: 1 }}>
+                    <label className="setup-choice">
+                      <span className="check">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -266,53 +248,51 @@ export default function SetupWizard() {
                         />
                         <span className="check-ring" aria-hidden="true">✓</span>
                       </span>
-                      <span className="tool-info">
-                        <span className="tool-name"><span className="card-icon" aria-hidden="true">{TOOL_ICONS[tool.id]}</span> {tool.label}</span>
+                      <span className="setup-choice-text">
+                        <span className="tool-name">{tool.label}</span>
                         <span className="tool-desc">{tool.desc}</span>
-                        <span className="seg" role="group" aria-label={`${tool.label}: ${t.toolSource}`}>
+                      </span>
+                    </label>
+                    <div className="setup-tool-source">
+                        <div className="seg" role="group" aria-label={`${tool.label}: ${t.toolSource}`}>
                           {(['dwyt', 'external'] as const).map(mode => (
                             <button
                               key={mode}
                               type="button"
                               aria-pressed={source.mode === mode}
-                              onClick={e => { e.preventDefault(); setToolSources(prev => ({ ...prev, [tool.id]: { ...prev[tool.id], mode } })) }}
+                              onClick={() => setToolSources(prev => ({ ...prev, [tool.id]: { ...prev[tool.id], mode } }))}
                             >
                               {mode === 'dwyt' ? t.toolSourceManaged : t.toolSourceExternal}
                             </button>
                           ))}
-                        </span>
+                        </div>
                         {source.mode === 'external' && (
                           <input
                             type="text"
+                            className="mono"
                             aria-label={`${tool.label}: ${t.toolSourcePath}`}
                             value={source.path || ''}
+                            title={source.path}
                             onChange={e => setToolSources(prev => ({ ...prev, [tool.id]: { mode: 'external', path: e.target.value } }))}
                             placeholder={t.toolSourcePath}
                           />
                         )}
-                      </span>
-                    </label>
+                    </div>
                   </div>
                 )
               })}
-            </div>
           </div>
         </details>
 
-        {/* ── AI Clients ── */}
-        <details className="card">
+        <details className="card setup-card" open>
           <summary>
-            <CardHeader icon="⌥" label={t.clients} color="var(--text)" state="active" badgeText={{ icon: '', text: `${ias.length} ${t.of} ${IAS.length} ${t.selectedSuffix}`, color: 'var(--text-3)' }} />
-            <CardPeek value={`${ias.length}/${IAS.length}`} label={t.selectedClientsLabel} />
+            <SetupHeading icon="⌥" title={t.setupHarness} status={`${ias.length} ${t.of} ${IAS.length} ${t.selectedSuffix}`} />
           </summary>
-          <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
-            <div className="client-grid">
+          <div className="card-body client-grid">
               {IAS.map(ia => {
                 const checked = ias.includes(ia.id)
                 return (
-                  <label key={ia.id} className="client-row" style={{ cursor: 'pointer' }}>
-                    <span className="card-icon" aria-hidden="true">▤</span>
-                    <span className="client-name" title={ia.desc}>{ia.label}</span>
+                  <label key={ia.id} className="client-row setup-choice">
                     <span className="check">
                       <input
                         type="checkbox"
@@ -322,33 +302,36 @@ export default function SetupWizard() {
                       />
                       <span className="check-ring" aria-hidden="true">✓</span>
                     </span>
+                    <span className="setup-choice-text">
+                      <span className="tool-name">{ia.label}</span>
+                      <span className="tool-desc">{ia.desc}</span>
+                    </span>
                   </label>
                 )
               })}
-            </div>
-          </div>
-        </details>
-
-        {/* ── Installation summary ── */}
-        <details className="card">
-          <summary>
-            <CardHeader icon="≡" label={t.installationSummary} color="var(--text)" state="active" badgeText={{ icon: '', text: '', color: 'var(--text-3)' }} />
-            <CardPeek value={`${tools.filter(id => id !== 'obsidian').length + 1} / ${ias.length}`} label={`${t.selectedToolsLabel} / ${t.selectedClientsLabel}`} />
-          </summary>
-          <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
-            <Metric label={t.selectedToolsLabel} value={String(tools.filter(id => id !== 'obsidian').length + 1)} size="sm" />
-            <Metric label={t.selectedClientsLabel} value={String(ias.length)} size="sm" />
-            <Metric label={t.managedToolsLabel} value={String(managedCount)} size="sm" />
-          </div>
-          <div className="actions" style={{ padding: '0 var(--pad) var(--pad)' }}>
-            <span className="spacer" />
-            <button onClick={() => navigate('/dashboard?' + searchParams.toString())}>{t.dashboard}</button>
-            <button className="btn-primary" onClick={handleSave} disabled={saving || !projectPath}>
-              {saving ? t.installing : `${t.install} →`}
-            </button>
           </div>
         </details>
       </div>
+
+      <footer className="setup-summary">
+        <h2>{t.installationSummary}</h2>
+        <dl>
+          <div><dt>{t.selectedToolsLabel}</dt><dd className="num">{tools.filter(id => id !== 'obsidian').length + 1}</dd></div>
+          <div><dt>{t.selectedClientsLabel}</dt><dd className="num">{ias.length}</dd></div>
+          <div><dt>{t.managedToolsLabel}</dt><dd className="num">{managedCount}</dd></div>
+        </dl>
+      </footer>
     </main>
+  )
+}
+
+function SetupHeading({ icon, title, status }: { icon: string; title: string; status: string }) {
+  return (
+    <div className="card-head">
+      <span className="card-icon" aria-hidden="true">{icon}</span>
+      <h2 className="card-title">{title}</h2>
+      <span className="card-status">{status}</span>
+      <span className="chevron" aria-hidden="true" />
+    </div>
   )
 }

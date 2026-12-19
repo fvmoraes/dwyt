@@ -30,18 +30,18 @@ export default function CardSession({ t, badge, session }: Props) {
       : null
 
   return (
-    <details className="card">
+    <details className="card" open>
       <summary>
         <CardHeader icon="◔" label={t.sessionTitle} color="var(--yellow)" state={state} badgeText={b} />
         <CardPeek value={saved} label={t.sessionSaved} side={session?.session ? fmtDuration(session.session.duration_secs) : undefined} />
       </summary>
-      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+      <div className="card-body">
         {!session?.available ? (
           <Strip kind="info">{session?.reason || t.sessionNone}</Strip>
         ) : (
           <>
             <div className="metrics-3">
-              <Metric label={t.sessionSaved} value={saved} color="var(--yellow)" underline />
+              <Metric label={t.sessionSaved} value={saved} color="var(--yellow)" />
               <Metric label={t.sessionMcpCalls} value={fmtKnown(session.mcp?.calls)} />
               <Metric
                 label={t.sessionTps}

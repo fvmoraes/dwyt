@@ -47,22 +47,22 @@ export default function FileBrowser({ onSelect, selected, initialPath }: Props) 
             </span>
           )
         })}
-        {loading && <span style={{ marginLeft: 6, color: 'var(--yellow)', fontSize: 11 }}>···</span>}
+        {loading && <span role="status" className="filter-label">{t.loading}</span>}
       </div>
 
       {/* Toolbar */}
       <div className="fb-toolbar">
         <button className="btn-xs" onClick={goUp}>{t.goUp}</button>
-        <span className="mono" style={{ fontSize: 11, color: 'var(--text-3)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentPath}</span>
+        <span className="mono fb-path" title={currentPath}>{currentPath}</span>
         <button className="btn-primary btn-xs" onClick={() => onSelect(currentPath)}>{t.selectDir}</button>
       </div>
 
       {/* Listing */}
       <div className="fb-list">
         {loading && entries.length === 0 ? (
-          <div style={{ padding: 10, fontSize: 12, color: 'var(--text-3)' }}>{t.loading}</div>
+          <div className="fb-empty">{t.loading}</div>
         ) : entries.length === 0 ? (
-          <div style={{ padding: 10, fontSize: 12, color: 'var(--text-3)' }}>—</div>
+          <div className="fb-empty">—</div>
         ) : entries.map(entry => (
           <button
             key={entry.path}
@@ -70,9 +70,9 @@ export default function FileBrowser({ onSelect, selected, initialPath }: Props) 
             onClick={() => handleClick(entry)}
             aria-current={selected === entry.path || undefined}
           >
-            <span aria-hidden="true" style={{ fontSize: 11, width: 14, textAlign: 'center' }}>{entry.is_dir ? '🗂' : '▤'}</span>
-            <span style={{ flex: 1, fontWeight: selected === entry.path ? 600 : 450, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.name}</span>
-            {entry.is_dir && <span aria-hidden="true" style={{ color: 'var(--text-3)', fontSize: 10 }}>▶</span>}
+            <span className="card-icon" aria-hidden="true">{entry.is_dir ? '⌑' : '▤'}</span>
+            <span className="fb-name">{entry.name}</span>
+            {entry.is_dir && <span className="chevron" aria-hidden="true" />}
           </button>
         ))}
       </div>

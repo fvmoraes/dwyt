@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { componentStateLabel, formatStatusTime, getDotClass, hasStatusTime, mcpActivityLabel } from '../utils'
 import type { BadgeText, ComponentStatus, ToolState } from '../types'
 
@@ -17,12 +17,11 @@ export function CardHeader({ icon, label, color, state, badgeText, sub }: {
       <div className="card-head">
         <span className="card-icon" aria-hidden="true">{icon}</span>
         <span className="card-title" style={{ color }}>{label}</span>
-        <span />
         <span className="card-status">
           <i aria-hidden="true" className={`dot ${getDotClass(state)}`} />
           {badgeText.text}
         </span>
-        <span className="chevron" aria-hidden="true">▶</span>
+        <span className="chevron" aria-hidden="true" />
       </div>
       {sub && <div className="card-sub">{sub}</div>}
     </>
@@ -46,20 +45,33 @@ export function CardPeek({ value, label, side }: { value: string; label: string;
 // Metric renders one labeled figure. `sub` carries real context only — callers
 // pass undefined rather than an invented caption, and the design system shows
 // nothing instead of fabricating text.
-export function Metric({ label, value, color, sub, size, underline }: {
+export function Metric({ label, value, color, sub, size, percent }: {
   label: string
   value: string
   color?: string
   sub?: string
   size?: 'sm'
-  underline?: boolean
+  percent?: number | null
 }) {
   return (
     <div className="metric">
       <div className="metric-label">{label}</div>
       <div className={`metric-value${size === 'sm' ? ' size-sm' : ''}`} style={color ? { color } : undefined}>{value}</div>
       {sub && <div className="metric-sub" title={sub}>{sub}</div>}
-      {underline && <div className="metric-underline" style={color ? { background: color } : undefined} />}
+      <RatioMeter label={label} value={percent} color={color} />
+    </div>
+  )
+}
+
+export function RatioMeter({ label, value, color = 'var(--accent)' }: {
+  label: string
+  value?: number | null
+  color?: string
+}) {
+  if (value == null || !Number.isFinite(value) || value < 0 || value > 100) return null
+  return (
+    <div className="track ratio-meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
+      <div className="track-fill" style={{ width: `${value}%`, background: color }} />
     </div>
   )
 }
@@ -142,11 +154,27 @@ export function Tile({ label, value, mono, color }: { label: string; value: stri
 // TechDetails nests the raw operational facts (timestamps, PIDs, log paths)
 // one level deeper, matching the progressive-disclosure reference.
 export function TechDetails({ title, children }: { title: string; children: ReactNode }) {
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+
+  useEffect(() => {
+    const details = detailsRef.current
+    const card = details?.parentElement?.closest('details')
+    if (!details || !card) return
+
+    // Reopen with the card, while still letting users collapse the subsection.
+    const openWithCard = () => {
+      details.open = card.open
+    }
+    openWithCard()
+    card.addEventListener('toggle', openWithCard)
+    return () => card.removeEventListener('toggle', openWithCard)
+  }, [])
+
   return (
-    <details className="tech-details">
+    <details className="tech-details" ref={detailsRef}>
       <summary className="tech-summary">
         {title}
-        <span className="chevron" aria-hidden="true">▶</span>
+        <span className="chevron" aria-hidden="true" />
       </summary>
       <div style={{ paddingTop: 8 }}>{children}</div>
     </details>
