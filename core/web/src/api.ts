@@ -655,6 +655,25 @@ export async function getSessionSummary(projectPath?: string): Promise<SessionSu
   return parseJSON(r) as Promise<SessionSummary>
 }
 
+// StatsResetReport mirrors POST /api/stats/reset: how many rows each usage
+// ledger lost. `project` is empty for the global scope (the CLI's default).
+export interface StatsResetReport {
+  status: string
+  scope: 'project' | 'all'
+  project?: string
+  deleted: Record<string, number>
+  telemetry: Record<string, number>
+}
+
+export async function resetStats(projectPath?: string): Promise<StatsResetReport> {
+  const r = await fetch(`${API}/stats/reset`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(projectPath ? { project: projectPath } : {}),
+  })
+  return parseJSON(r) as Promise<StatsResetReport>
+}
+
 export interface OptimizerPolicy {
   policy_version: string
   catalog_version?: string

@@ -24,6 +24,15 @@ dashboard binds, so no parallel probe bypasses that ownership.
 A background failure is logged and isolated. It does not take the daemon down.
 Housekeeper startup remains last so a deep pass cannot race a vault migration.
 
+The `vault_reconciliation` stage separates two kinds of leftover hash-only
+vault directories. When a registered project claims the hash, the migration
+renames the vault to the canonical `<hash>_<name>` layout. When no project
+claims the hash and the directory holds nothing but generated scaffolding, it
+is **GC work, not migration work**: the sweep removes it and the dashboard's
+migration report lists it under `gc`, never as pending manual resolution.
+A hash-only vault with real content still surfaces as `unidentifiable` —
+that one needs a human decision.
+
 ## Managed service lifecycle
 
 The ProcessManager executes processes; the ServiceReconciler owns the decision to

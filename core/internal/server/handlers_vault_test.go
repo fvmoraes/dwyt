@@ -1,12 +1,16 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/fvmoraes/dwyt/internal/brain"
 	"github.com/fvmoraes/dwyt/internal/db"
+	"github.com/gin-gonic/gin"
 )
 
 // TestRunVaultMigrationWithStore reproduces the startup migration pass
@@ -144,4 +148,110 @@ func mtimeOf(t *testing.T, path string) (ts int64) {
 		sum += info.ModTime().UnixNano()
 	}
 	return sum
+}
+
+// seedGhostVault creates a scaffold-only ghost vault: the exact shape older
+// DWYT versions left behind for directories that never became projects.
+func seedGhostVault(t *testing.T, dwytHome, hash string) string {
+	t.Helper()
+	dir := filepath.Join(dwytHome, "projects", hash)
+	for _, sub := range []string{".dwyt", ".obsidian", "decisions"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"index.md", filepath.Join("decisions", "index.md")} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("# scaffold"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// callVaultMigrationReport runs GET /api/vault/migration-report against a
+// hand-rolled server and decodes the aggregate counts the UI card uses.
+func callVaultMigrationReport(t *testing.T, ds *DashboardServer) (brain.MigrationReport, brain.VaultGCReport) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/vault/migration-report", nil)
+	ds.apiVaultMigrationReport(c)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Report brain.MigrationReport `json:"report"`
+		GC     brain.VaultGCReport   `json:"gc"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode report: %v", err)
+	}
+	return payload.Report, payload.GC
+}
+
+// TestVaultMigrationReportTreatsGhostsAsGCWork is the regression test for the
+// ever-present migration card: a scaffold-only hash-only vault with no
+// registered project is GC work, so the dry-run report must stay silent
+// (migrated=0, unidentifiable=0) and the sweep reports it under gc. A ghost
+// holding real content still surfaces as unidentifiable — that one genuinely
+// needs a human decision — and a known project's legacy vault is still
+// predicted as a rename.
+func TestVaultMigrationReportTreatsGhostsAsGCWork(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	dwytHome := t.TempDir()
+	store, err := db.New(filepath.Join(dwytHome, "dwyt.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	knownPath := "/workspaces/alpha"
+	if _, err := store.UpsertProject(knownPath); err != nil {
+		t.Fatal(err)
+	}
+	knownHash := db.HashPath(knownPath)
+
+	ghostHash := "deadbeefcafe"
+	if ghostHash == knownHash {
+		t.Skip("fixture hash collision")
+	}
+
+	// 1. Pure scaffolding ghost: the card must not see it.
+	seedGhostVault(t, dwytHome, ghostHash)
+	// 2. Known project still in the legacy layout: the card predicts a rename.
+	legacyKnown := filepath.Join(dwytHome, "projects", knownHash)
+	if err := os.MkdirAll(legacyKnown, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyKnown, "note.md"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	ds := &DashboardServer{DwytHome: dwytHome, Store: store}
+	report, gc := callVaultMigrationReport(t, ds)
+	if report.Migrated != 1 || report.Unidentifiable != 0 {
+		t.Fatalf("expected only the known rename: migrated=%d unidentifiable=%d", report.Migrated, report.Unidentifiable)
+	}
+	if gc.Removed != 1 {
+		t.Fatalf("expected the ghost reported as GC work, removed=%d", gc.Removed)
+	}
+
+	// 3. Ghost WITH content: no auto-action is honest here — the card must
+	// surface it as pending manual work and the sweep must keep it.
+	contentHash := "cafedeadbeef"
+	contentDir := filepath.Join(dwytHome, "projects", contentHash)
+	if err := os.MkdirAll(contentDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contentDir, "keep.md"), []byte("# mine"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	report, gc = callVaultMigrationReport(t, ds)
+	if report.Unidentifiable != 1 {
+		t.Fatalf("content-ful ghost must stay pending: unidentifiable=%d", report.Unidentifiable)
+	}
+	if gc.KeptWithContent != 1 {
+		t.Fatalf("content-ful ghost must be kept: kept=%d", gc.KeptWithContent)
+	}
 }

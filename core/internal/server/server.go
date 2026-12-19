@@ -333,6 +333,7 @@ func runVaultMigration(dwytHome string, store *db.Store) error {
 }
 
 func runVaultMigrationContext(ctx context.Context, dwytHome string, store *db.Store) error {
+	projectsDir := filepath.Join(dwytHome, "projects")
 	opts := brain.MigrationOptions{
 		ProjectPathResolver: func(hash string) (string, string, bool) {
 			if store == nil {
@@ -345,14 +346,18 @@ func runVaultMigrationContext(ctx context.Context, dwytHome string, store *db.St
 			return p.Path, p.Name, true
 		},
 		IgnoreHash: func(hash string) bool {
-			if store == nil {
-				return false
+			if store != nil {
+				if _, err := store.GetProject(hash); err == nil {
+					// Active projects migrate; soft-removed ones are kept
+					// intact without being surfaced as pending work.
+					_, err := store.GetActiveProject(hash)
+					return err != nil
+				}
 			}
-			if _, err := store.GetProject(hash); err != nil {
-				return false
-			}
-			_, err := store.GetActiveProject(hash)
-			return err != nil
+			// No project claims this hash and the vault is pure scaffolding:
+			// the GC sweep below removes it, so it is not pending migration
+			// work and must not log a manual-resolution warning.
+			return brain.VaultIsScaffoldOnly(filepath.Join(projectsDir, hash))
 		},
 	}
 	report, err := brain.MigrateVaultsToNamedLayoutContext(ctx, dwytHome, opts)

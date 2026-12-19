@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { type BadgeText, type ToolState } from '../types'
 import { CardHeader, CardPeek, Metric, Row, Hr, Strip } from './CardParts'
 import { metricText, fmtKnown, isKnownSource } from '../utils'
+import Button from './Button'
+import * as api from '../api'
 import type { SessionSummary } from '../api'
 
 interface Props {
@@ -8,18 +11,20 @@ interface Props {
   badge: (s: ToolState) => BadgeText
   projectPath?: string
   session: SessionSummary | null
+  onResetStats?: () => void
 }
 
 // The current-session card: what this sitting saved and how the observed LLM
 // conversation flowed. Honesty rules are the dashboard's own: a figure the
 // backend could not measure renders as "-", never as 0. Usage numbers are
 // observed only (providers report them); savings come from the activity ledger.
-export default function CardSession({ t, badge, session }: Props) {
+export default function CardSession({ t, badge, session, projectPath, onResetStats }: Props) {
   const state: ToolState = session?.available ? 'active' : 'inactive'
   const b = badge(state)
   const savings = session?.savings
   const llm = session?.llm
   const saved = metricText(savings?.tokens_saved, savings?.provenance?.tokens_saved)
+  const [resetError, setResetError] = useState('')
 
   // Estimated throughput: this session's measured baseline (what the work
   // would have cost without DWYT) spread over the session duration — labelled
@@ -96,6 +101,33 @@ export default function CardSession({ t, badge, session }: Props) {
               </>
             )}
           </>
+        )}
+        {resetError && (
+          <div style={{ marginTop: 8 }}>
+            <Strip kind="error">{resetError}</Strip>
+          </div>
+        )}
+        {projectPath && onResetStats && (
+          <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8 }} data-testid="stats-reset-section">
+            <Button
+              variant="danger"
+              size="xs"
+              label={t.statsReset}
+              title={t.statsResetScope}
+              data-testid="stats-reset-button"
+              onClick={async () => {
+                if (!window.confirm(t.statsResetConfirm)) return
+                try {
+                  await api.resetStats(projectPath)
+                  setResetError('')
+                  onResetStats()
+                } catch (e) {
+                  setResetError(e instanceof Error ? e.message : String(e))
+                }
+              }}
+            />
+            <span className="filter-label">{t.statsResetScope}</span>
+          </div>
         )}
       </div>
     </details>
