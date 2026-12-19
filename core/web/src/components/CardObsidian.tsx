@@ -109,7 +109,7 @@ export default function CardObsidian(props: Props) {
   const topCategoriesMax = topCategories.length > 0 ? topCategories[0][1] : 1
 
   return (
-    <details className="card">
+    <details className="card" open>
       <summary>
         <CardHeader icon="✦" label={t.obsidianActive} color="var(--mauve)" state={state} badgeText={badgeText} />
         <CardPeek value={saved} label={t.tokensSavedLabel} side={obsidianCount != null ? `${fmtKnown(obsidianCount)} ${t.memories}` : undefined} />

@@ -30,7 +30,7 @@ export default function CardSession({ t, badge, session }: Props) {
       : null
 
   return (
-    <details className="card">
+    <details className="card" open>
       <summary>
         <CardHeader icon="◔" label={t.sessionTitle} color="var(--yellow)" state={state} badgeText={b} />
         <CardPeek value={saved} label={t.sessionSaved} side={session?.session ? fmtDuration(session.session.duration_secs) : undefined} />

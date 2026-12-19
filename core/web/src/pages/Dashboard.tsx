@@ -107,7 +107,9 @@ export default function Dashboard() {
   const [kiroPower, setKiroPower] = useState<api.KiroPowerStatus | null>(null)
   const [netSavings, setNetSavings] = useState<api.NetSavingsReport | null>(null)
   const [refreshingKiroPower, setRefreshingKiroPower] = useState(false)
-  const [allOpen, setAllOpen] = useState(false)
+  // Cards start open (the packed layout reads best that way); Collapse all
+  // still lets users fold the whole grid.
+  const [allOpen, setAllOpen] = useState(true)
   // Defaults the product promises: auto-refresh every 10s and a 6h window.
   const reloadSecs = parseInt(searchParams.get('reload') || '10', 10)
   const savingsWindow = searchParams.get('window') || '6h'
@@ -580,7 +582,7 @@ export default function Dashboard() {
         )}
         <RatioMeter label={t.totalSavings} value={savingsPct} />
 
-      <details className="card">
+      <details className="card" open>
         <summary>
           <div className="card-head">
             <span className="card-icon" aria-hidden="true">▤</span>
@@ -788,7 +790,7 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
   windowName: string
   projectPath?: string
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const [result, setResult] = useState<{ windowName: string; projectPath?: string; series: Timeseries | null }>()
   const current = result?.windowName === windowName && result.projectPath === projectPath ? result : undefined
   const series = current?.series
@@ -810,7 +812,7 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
   const hasActivity = maxInput > 0 || maxSaved > 0
 
   return (
-    <details className="card" onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}>
+    <details className="card" open onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary>
         <div className="card-head">
           <span className="card-icon" aria-hidden="true">⌗</span>

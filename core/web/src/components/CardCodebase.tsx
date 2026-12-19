@@ -41,7 +41,7 @@ export default function CardCodebase(props: Props) {
   const lastError = component?.last_error || ''
 
   return (
-    <details className="card">
+    <details className="card" open>
       <summary>
         <CardHeader icon="⌗" label={t.codeMap} color="var(--green)" state={state} badgeText={b} />
         <CardPeek value={saved} label={t.tokensSavedLabel} side={isIndexed ? t.indexed : state === 'not_installed' ? t.notInstalled : t.notIndexed} />

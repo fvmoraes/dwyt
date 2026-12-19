@@ -137,7 +137,14 @@ export default function Sidebar({ open, onToggle, projects, onProjectsLoaded }: 
                 data-id={p.id}
               >
                 <span className="s-name">
-                  <span aria-hidden="true">{isRemoving ? '🗑' : isSwitching ? '↻' : '🗂'}</span>
+                  {isRemoving || isSwitching ? (
+                    <span className="sidebar-folder" aria-hidden="true">{isRemoving ? '🗑' : '↻'}</span>
+                  ) : (
+                    <svg className="sidebar-folder" width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M2.5 5.5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"
+                        fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                    </svg>
+                  )}
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {p.name || (p.path ? p.path.split(/[\\/]/).pop() : p.id)}
                   </span>

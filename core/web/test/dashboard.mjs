@@ -49,6 +49,10 @@ try {
       await loaded
       await memoryLoaded
       await page.getByText('RTK', { exact: true }).first().waitFor()
+      assert.equal(await page.locator('.tools-grid > details[open]').count(), 6, 'tool and session cards start open')
+      assert.equal(await page.locator('details.card:has-text("Savings distribution"), details.card:has-text("Distribuição de economia")').first().getAttribute('open'), '', 'savings distribution starts open')
+      const loadDiagnostics = page.locator('details.card:has-text("Diagnostics"), details.card:has-text("Diagnóstico")').first()
+      assert.equal(await loadDiagnostics.getAttribute('open'), '', 'diagnostics starts open')
 
       const dashboardSetup = page.locator('.app-head').getByRole('button', { name: /Setup/ })
       await dashboardSetup.click()
@@ -74,6 +78,11 @@ try {
       assert.equal(new URL(page.url()).hash.split('?')[0], '#/dashboard')
       assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('project'), context.active_project)
 
+      await page.waitForFunction(() => document.querySelectorAll('.tools-grid > details[open] .tech-details[open]').length === 5,
+        undefined, { timeout: 6000 })
+      if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-dashboard-default.png`, fullPage: true })
+      await page.getByRole('button', { name: /Collapse all|Recolher tudo/ }).click()
+
       // Screenshot + geometry checks
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (overflow > 0) issues.push(`${width} dashboard: overflow ${overflow}px`)
@@ -84,6 +93,18 @@ try {
 
       if (width === 1440) {
         const cards = page.locator('.tools-grid > details')
+        // ensure the default state, then collapse Obsidian and check the pair realigns
+        await cards.nth(3).evaluate(el => { el.open = true })
+        await page.waitForFunction(() => {
+          const cards = document.querySelectorAll('.tools-grid > details')
+          return cards[4].getBoundingClientRect().top < cards[5].getBoundingClientRect().top
+        }, undefined, { timeout: 6000 })
+        await cards.nth(3).locator(':scope > summary').press('Enter')
+        assert.equal(await cards.nth(3).getAttribute('open'), null)
+        await page.waitForFunction(() => {
+          const cards = document.querySelectorAll('.tools-grid > details')
+          return cards[4].getBoundingClientRect().top === cards[5].getBoundingClientRect().top
+        }, undefined, { timeout: 6000 })
         await cards.nth(3).locator(':scope > summary').press('Enter')
         assert.equal(await cards.nth(3).getAttribute('open'), '')
         await page.waitForFunction(() => {
@@ -96,15 +117,12 @@ try {
         assert.equal(headroom.x, optimizer.x, 'Optimizer keeps the left column')
         assert.equal(obsidian.x, session.x, 'Current Session keeps the right column')
         assert.ok(optimizer.y - (headroom.y + headroom.height) <= 16, 'no blank space below Headroom')
-        await cards.nth(3).locator(':scope > summary').press('Enter')
-        await page.waitForFunction(() => {
-          const cards = document.querySelectorAll('.tools-grid > details')
-          return cards[4].getBoundingClientRect().top === cards[5].getBoundingClientRect().top
-        }, undefined, { timeout: 6000 })
       }
 
       await page.getByRole('button', { name: /Expand all|Expandir tudo/ }).click()
       assert.equal(await page.locator('.tools-grid > details[open]').count(), 6)
+      await page.waitForFunction(() => document.querySelectorAll('.tools-grid > details[open] .tech-details[open]').length === 5,
+        undefined, { timeout: 6000 })
       const expandedAxe = await new AxeBuilder({ page }).analyze()
       for (const v of expandedAxe.violations) issues.push(`${width} ${lang} expanded dashboard axe: ${v.id} ×${v.nodes.length}`)
       if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-expanded.png`, fullPage: true })
@@ -115,8 +133,7 @@ try {
       assert.equal(await page.locator('.tools-grid > details[open]').count(), 0)
 
       if (width === 1920) {
-        // all cards collapsed by default
-        assert.equal(await page.locator('.tools-grid > details[open]').count(), 0, 'cards must start collapsed')
+        assert.equal(await page.locator('.tools-grid > details[open]').count(), 0, 'cards stay collapsed after Collapse all')
 
         // hero tiles show honest dashes when nothing measured
         const tileValues = await page.locator('.metric-tile .metric-value').allTextContents()
@@ -128,27 +145,46 @@ try {
         assert.equal(await page.locator('.tools-grid > details[open]').count(), 6)
         await page.getByRole('button', { name: /Collapse all|Recolher tudo/ }).click()
         assert.equal(await page.locator('.tools-grid > details[open]').count(), 0)
+        await page.locator('.tools-grid .tech-details[open]').first().waitFor({ state: 'detached' })
 
         // open one card: metrics render, keyboard works
-        await page.locator('.tools-grid > details > summary').first().press('Enter')
+        const codebase = page.locator('.tools-grid > details').first()
+        const cardSummary = codebase.locator(':scope > summary')
+        await cardSummary.press('Enter')
         assert.equal(await page.locator('.tools-grid > details[open]').count(), 1)
         assert.ok((await page.locator('.tools-grid > details[open] .metrics-3 .metric').count()) >= 3)
+        const technicalSummary = codebase.locator('.tech-details > summary')
+        await codebase.locator('.tech-details[open]').waitFor()
+        await technicalSummary.press('Enter')
+        await codebase.locator('.tech-details[open]').waitFor({ state: 'detached' })
+        await cardSummary.press('Enter')
+        await cardSummary.press('Enter')
+        await codebase.locator('.tech-details[open]').waitFor()
 
-        // distribution card: summary shows a value or '-', body has legend or empty strip
-        await page.locator('details.card:has-text("Savings distribution"), details.card:has-text("Distribuição de economia")').first().press('Enter')
+        // primary actions stay pastel instead of solid amber
+        const obsidianCard = page.locator('.tools-grid > details').nth(3)
+        await obsidianCard.locator(':scope > summary').press('Enter')
+        const primary = obsidianCard.getByRole('button', { name: /Open Vault|Abrir Vault/ }).first()
+        const primaryStyles = await primary.evaluate(el => {
+          const s = getComputedStyle(el)
+          return [s.backgroundColor, s.color]
+        })
+        assert.notEqual(primaryStyles[0], 'rgb(249, 226, 175)', 'primary buttons use a pastel tint, not solid amber')
+        assert.equal(primaryStyles[1], 'rgb(249, 226, 175)')
+        await obsidianCard.locator(':scope > summary').press('Enter')
+
+        // distribution card starts open and keeps showing real content
+        const distribution = page.locator('details.card:has-text("Savings distribution"), details.card:has-text("Distribuição de economia")').first()
+        assert.equal(await distribution.getAttribute('open'), '')
         assert.ok(await page.locator('.treemap, .strip.info').count() >= 1)
 
-        // diagnostics: sparkbars are real ledger data
+        // diagnostics starts open; changing the window refetches its real series
         const diagnostics = page.locator('details.card:has-text("Diagnostics"), details.card:has-text("Diagnóstico")').first()
         assert.match(await diagnostics.locator(':scope > summary .card-title').innerText(), /^(Diagnostics|Diagnóstico)$/)
-        const activityLoaded = page.waitForResponse(r => r.url().includes('/api/telemetry/timeseries') && r.ok())
-        await diagnostics.locator(':scope > summary').click()
-        await activityLoaded
-
-        // window tab fires a real request
+        const activityLoaded = page.waitForResponse(r => r.url().includes('/telemetry/timeseries') && r.url().includes('window=24h') && r.ok())
         const updated = page.waitForResponse(r => r.url().includes('/tool-details?') && r.url().includes('window=24h'))
         await page.getByRole('button', { name: '24h', exact: true }).click()
-        await updated
+        await Promise.all([activityLoaded, updated])
 
         await page.locator('html').evaluate(el => { el.style.zoom = '2' })
         assert.ok(await page.locator('.app-head').getByRole('button', { name: /Setup/ }).isVisible())
@@ -160,6 +196,8 @@ try {
       // sidebar: keyboard + escape
       await page.locator('button.sidebar-toggle').click()
       assert.equal(await page.locator('nav.sidebar').getAttribute('data-open'), 'true')
+      const drawer = await page.locator('nav.sidebar').boundingBox()
+      assert.ok(drawer.width >= Math.min(400, width - 24) - 1 && drawer.width <= width - 23, 'project drawer is wider and leaves room to dismiss')
       await page.keyboard.press('Escape')
       assert.equal(await page.locator('nav.sidebar').getAttribute('data-open'), 'false')
 
@@ -187,6 +225,22 @@ try {
       if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-setup.png`, fullPage: true })
       const setupAxe = await new AxeBuilder({ page }).analyze()
       for (const v of setupAxe.violations) issues.push(`${width} ${lang} setup axe: ${v.id} ×${v.nodes.length}`)
+      if (width === 1440 || width === 390) {
+        const path = `/workspace/${'deep-project-directory/'.repeat(12)}project`
+        await page.route('**/api/fs/browse?*', route => route.fulfill({ json: { path, entries: [] } }))
+        await page.getByRole('button', { name: /Browse directory|Explorar diretório/ }).click()
+        await page.getByTitle(path, { exact: true }).last().waitFor()
+        const local = page.locator('.setup-card').first()
+        const card = await local.boundingBox()
+        for (const target of [local.locator('.fb'), local.getByRole('button', { name: /Browse directory|Explorar diretório/ })]) {
+          const box = await target.boundingBox()
+          assert.ok(box.x >= card.x && box.x + box.width <= card.x + card.width, `${width} ${lang}: directory controls must fit inside Local`)
+        }
+        const crumbs = local.locator('.fb-crumbs')
+        await crumbs.getByRole('button', { name: 'project', exact: true }).scrollIntoViewIfNeeded()
+        assert.ok(await crumbs.evaluate(el => el.scrollLeft > 0), 'long breadcrumbs scroll within the picker')
+        if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-setup-browser.png`, fullPage: true })
+      }
       if (width === 1920) {
         const clients = await page.locator('.client-row input[type=checkbox]')
         assert.equal(await clients.count(), 8, 'eight AI clients')
@@ -245,19 +299,18 @@ try {
   })
   await fixturePage.goto(`${base.origin}/#/dashboard?${new URLSearchParams({ reload: '0', project: context.active_project })}`)
   await fixturePage.locator('.treemap-seg').first().waitFor({ state: 'attached' })
-  await fixturePage.locator('details.card:has(.treemap) > summary').click()
+  await fixturePage.locator('details.card:has(.treemap)').evaluate(el => { el.open = true })
   const segments = await fixturePage.locator('.treemap-seg').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().width))
   assert.equal(segments.length, 2)
   assert.ok(Math.abs(segments[0] / segments[1] - 99) < 2, `99:1 treemap was distorted: ${segments}`)
   const legend = await fixturePage.locator('.legend-value').allTextContents()
   assert.deepEqual(legend, ['10K · 99%', '100 · 1%', '—', '0 · 0%'])
-  await fixturePage.locator('details.card:has-text("Diagnostics") > summary').first().click()
+  await fixturePage.locator('details.card:has-text("Diagnostics")').first().evaluate(el => { el.open = true })
   await fixturePage.locator('.spark-bar.saved').waitFor()
   const inputHeight = (await fixturePage.locator('.spark-bar.input').boundingBox()).height
   const savedHeight = (await fixturePage.locator('.spark-bar.saved').boundingBox()).height
   assert.ok(inputHeight > 0 && Math.abs(savedHeight / inputHeight - 0.25) < 0.01, 'sparkbars must share one scale')
 
-  await fixturePage.getByRole('button', { name: 'Expand all' }).click()
   const tools = fixturePage.locator('.tools-grid > details')
   for (const [card, name, endpoint, method] of [
     [0, /Open Graph/, '/api/codebase/open-ui', 'POST'],

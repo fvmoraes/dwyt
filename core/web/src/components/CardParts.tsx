@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { componentStateLabel, formatStatusTime, getDotClass, hasStatusTime, mcpActivityLabel } from '../utils'
 import type { BadgeText, ComponentStatus, ToolState } from '../types'
 
@@ -154,8 +154,24 @@ export function Tile({ label, value, mono, color }: { label: string; value: stri
 // TechDetails nests the raw operational facts (timestamps, PIDs, log paths)
 // one level deeper, matching the progressive-disclosure reference.
 export function TechDetails({ title, children }: { title: string; children: ReactNode }) {
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+
+  useEffect(() => {
+    const details = detailsRef.current
+    const card = details?.parentElement?.closest('details')
+    if (!details || !card) return
+
+    // Reopen with the card, while still letting users collapse the subsection.
+    const openWithCard = () => {
+      details.open = card.open
+    }
+    openWithCard()
+    card.addEventListener('toggle', openWithCard)
+    return () => card.removeEventListener('toggle', openWithCard)
+  }, [])
+
   return (
-    <details className="tech-details">
+    <details className="tech-details" ref={detailsRef}>
       <summary className="tech-summary">
         {title}
         <span className="chevron" aria-hidden="true" />

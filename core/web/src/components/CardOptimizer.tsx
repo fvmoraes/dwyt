@@ -58,7 +58,7 @@ export default function CardOptimizer({ t, badge, payload, onHousekeeper }: Prop
       : '-'
 
   return (
-    <details className="card">
+    <details className="card" open>
       <summary>
         <CardHeader icon="⚡" label={t.optimizerTitle} color="var(--yellow)" state={state} badgeText={b} />
         <CardPeek value={avoided} label={t.optimizerAvoidedTokens} side={capability?.state} />
