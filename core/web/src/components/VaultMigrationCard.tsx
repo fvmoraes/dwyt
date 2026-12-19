@@ -73,17 +73,16 @@ export default function VaultMigrationCard({ t }: Props) {
         <div className="card-head">
           <span className="card-icon" aria-hidden="true">⚠</span>
           <span className="card-title" style={{ color: hasPending ? 'var(--yellow)' : 'var(--green)' }}>{t.vaultMigrationTitle}</span>
-          <span />
           <span className="card-status">
             {migrated > 0 && <span style={{ color: 'var(--green)' }}>{format(t.vaultMigrationMigrated, migrated)}</span>}
             {pending > 0 && <span style={{ color: 'var(--yellow)' }}>{format(t.vaultMigrationPending, pending)}</span>}
           </span>
-          <span className="chevron" aria-hidden="true">▶</span>
+          <span className="chevron" aria-hidden="true" />
         </div>
       </summary>
-      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="card-body section-stack">
         {pending > 0 && (
-          <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
+          <div className="filter-label">
             {t.vaultMigrationPendingHelp}
           </div>
         )}
@@ -98,14 +97,7 @@ export default function VaultMigrationCard({ t }: Props) {
                   data-hash={r.hash}
                   data-status={r.status}
                   title={r.reason || r.status}
-                  className="mono"
-                  style={{
-                    fontSize: 10.5,
-                    padding: '2px 7px', borderRadius: 4,
-                    background: 'rgba(249,226,175,0.12)',
-                    border: '1px solid var(--yellow)',
-                    color: 'var(--yellow)',
-                  }}
+                   className="mono warning-tag"
                 >
                   {r.legacy_name}
                 </span>
@@ -113,7 +105,7 @@ export default function VaultMigrationCard({ t }: Props) {
           </div>
         )}
         {error && (
-          <div role="alert" data-testid="vault-migration-error" style={{ fontSize: 11, color: 'var(--red)' }}>
+          <div className="strip error" role="alert" data-testid="vault-migration-error">
             {error}
           </div>
         )}

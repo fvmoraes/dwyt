@@ -35,7 +35,7 @@ export default function CardHeadroom({ det, component, badge, repoName, indexPat
         <CardHeader icon="∿" label={t.compressionActive} color="var(--peach)" state={state} badgeText={badgeText} />
         <CardPeek value={saved} label={t.tokensSavedLabel} side={det?.uptime_label && det.uptime_label !== 'installed' ? det.uptime_label : undefined} />
       </summary>
-      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+      <div className="card-body">
         <div className="metrics-3">
           <Metric label={t.tokensSavedLabel} value={saved} color="var(--peach)" />
           <Metric label={t.compression} value={compression} />

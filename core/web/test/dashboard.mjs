@@ -14,7 +14,8 @@ const issues = []
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL })
 
 const VIEWPORTS = [
-  [1920, 768], [1920, 1080], [1366, 768], [768, 1024], [390, 844],
+  [1920, 768], [1920, 1080], [1440, 900], [1366, 768], [1280, 800],
+  [1024, 768], [768, 1024], [390, 844], [320, 720],
 ]
 
 try {
@@ -49,6 +50,30 @@ try {
       await memoryLoaded
       await page.getByText('RTK', { exact: true }).first().waitFor()
 
+      const dashboardSetup = page.locator('.app-head').getByRole('button', { name: /Setup/ })
+      await dashboardSetup.click()
+      await page.locator('.setup-stack').waitFor()
+      const setupHeader = page.locator('.app-head')
+      const back = setupHeader.getByRole('button', { name: /^Dashboard/ })
+      assert.ok(await back.isVisible(), 'Dashboard return belongs in the Setup header')
+      assert.ok(await setupHeader.getByRole('button', { name: /^Install$|^Instalar$/ }).isVisible())
+      const panels = page.locator('.setup-stack > .card')
+      assert.equal(await panels.count(), 3)
+      assert.ok(await panels.first().getByRole('textbox').isVisible(), 'Local starts visible')
+      assert.ok(await panels.nth(1).getByRole('checkbox').first().isVisible(), 'Tools starts visible')
+      assert.ok(await panels.nth(2).getByRole('checkbox').first().isVisible(), 'AI Harness starts visible')
+      if (width >= 1024) {
+        const boxes = await Promise.all([0, 1, 2].map(i => panels.nth(i).boundingBox()))
+        assert.ok(boxes.every(box => box.y === boxes[0].y && Math.abs(box.width - boxes[0].width) < 1 && box.height === boxes[0].height))
+      }
+      if (width === 390) {
+        const boxes = await Promise.all([0, 1, 2].map(i => panels.nth(i).boundingBox()))
+        assert.ok(boxes[0].y < boxes[1].y && boxes[1].y < boxes[2].y)
+      }
+      await back.click()
+      assert.equal(new URL(page.url()).hash.split('?')[0], '#/dashboard')
+      assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('project'), context.active_project)
+
       // Screenshot + geometry checks
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (overflow > 0) issues.push(`${width} dashboard: overflow ${overflow}px`)
@@ -56,6 +81,27 @@ try {
 
       const dashboardAxe = await new AxeBuilder({ page }).analyze()
       for (const v of dashboardAxe.violations) issues.push(`${width} ${lang} dashboard axe: ${v.id} ×${v.nodes.length}`)
+
+      if (width === 1440) {
+        const cards = page.locator('.tools-grid > details')
+        await cards.nth(3).locator(':scope > summary').press('Enter')
+        assert.equal(await cards.nth(3).getAttribute('open'), '')
+        await page.waitForFunction(() => {
+          const cards = document.querySelectorAll('.tools-grid > details')
+          return cards[4].getBoundingClientRect().top < cards[5].getBoundingClientRect().top
+        }, undefined, { timeout: 6000 })
+        const [headroom, obsidian, optimizer, session] = await Promise.all(
+          [2, 3, 4, 5].map(index => cards.nth(index).boundingBox()),
+        )
+        assert.equal(headroom.x, optimizer.x, 'Optimizer keeps the left column')
+        assert.equal(obsidian.x, session.x, 'Current Session keeps the right column')
+        assert.ok(optimizer.y - (headroom.y + headroom.height) <= 16, 'no blank space below Headroom')
+        await cards.nth(3).locator(':scope > summary').press('Enter')
+        await page.waitForFunction(() => {
+          const cards = document.querySelectorAll('.tools-grid > details')
+          return cards[4].getBoundingClientRect().top === cards[5].getBoundingClientRect().top
+        }, undefined, { timeout: 6000 })
+      }
 
       await page.getByRole('button', { name: /Expand all|Expandir tudo/ }).click()
       assert.equal(await page.locator('.tools-grid > details[open]').count(), 6)
@@ -103,6 +149,12 @@ try {
         const updated = page.waitForResponse(r => r.url().includes('/tool-details?') && r.url().includes('window=24h'))
         await page.getByRole('button', { name: '24h', exact: true }).click()
         await updated
+
+        await page.locator('html').evaluate(el => { el.style.zoom = '2' })
+        assert.ok(await page.locator('.app-head').getByRole('button', { name: /Setup/ }).isVisible())
+        assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth > innerWidth), false, 'dashboard reflows at 200%')
+        if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-dashboard-zoom.png`, fullPage: true })
+        await page.locator('html').evaluate(el => { el.style.zoom = '' })
       }
 
       // sidebar: keyboard + escape
@@ -111,27 +163,49 @@ try {
       await page.keyboard.press('Escape')
       assert.equal(await page.locator('nav.sidebar').getAttribute('data-open'), 'false')
 
-      // setup: sections collapsed, browse toggle, summary counts real
+      // Configuration and controls remain available without opening a summary.
       await page.getByRole('button', { name: /Setup/ }).click()
       await page.locator('.setup-stack').waitFor()
-      assert.equal(await page.locator('.setup-stack > details[open]').count(), 0, 'setup cards must start collapsed')
       const setupOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (setupOverflow > 0) issues.push(`${width} setup: overflow ${setupOverflow}px`)
+      const styles = await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll('.setup-card')].map(card => {
+          const title = card.querySelector('h2')
+          const style = getComputedStyle(title)
+          return [title.getBoundingClientRect().y, style.fontSize, style.fontWeight, style.lineHeight]
+        })
+        const heading = getComputedStyle(document.querySelector('.setup-intro h1'))
+        const actions = [...document.querySelectorAll('.app-head button')].map(button => button.getBoundingClientRect().height)
+        const grid = getComputedStyle(document.querySelector('.setup-stack'))
+        return { boxes, heading: heading.fontSize, actions, gap: grid.columnGap }
+      })
+      assert.equal(styles.heading, '20px')
+      assert.equal(styles.gap, '12px')
+      assert.ok(styles.actions.every(height => height >= 34))
+      assert.ok(styles.boxes.every(([, fontSize, weight, lineHeight]) => fontSize === '15px' && weight === '600' && lineHeight === '22px'))
+      if (width >= 1024) assert.ok(styles.boxes.every(([y]) => y === styles.boxes[0][0]))
       if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-setup.png`, fullPage: true })
       const setupAxe = await new AxeBuilder({ page }).analyze()
       for (const v of setupAxe.violations) issues.push(`${width} ${lang} setup axe: ${v.id} ×${v.nodes.length}`)
       if (width === 1920) {
-        // open the AI clients and tools sections, then exercise the real controls
-        await page.locator('.setup-stack details:has(.client-grid) > summary').click()
         const clients = await page.locator('.client-row input[type=checkbox]')
         assert.equal(await clients.count(), 8, 'eight AI clients')
         const first = clients.first()
         await first.press('Space')
         assert.equal(await first.isChecked(), true)
-        await page.locator('.setup-stack details:has(.setup-tool-grid) > summary').click()
         const seg = page.locator('.setup-tool .seg button').first()
         await seg.click() // stays pressed (dwyt already pressed) — real control
         assert.equal(await seg.getAttribute('aria-pressed'), 'true')
+        await page.locator('.setup-tool .seg button').nth(1).click()
+        const sourcePath = page.locator('.setup-tool').first().getByRole('textbox')
+        await sourcePath.fill(`/workspace/${'external-tool/'.repeat(16)}bin`)
+        assert.match(await sourcePath.inputValue(), /\/bin$/)
+        await page.getByRole('button', { name: /Browse directory|Explorar diretório/ }).click()
+        await page.locator('.fb-toolbar').waitFor()
+        await page.locator('html').evaluate(el => { el.style.zoom = '2' })
+        assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth > innerWidth), false, 'setup reflows at 200%')
+        if (out) await page.screenshot({ path: `${out}/${width}x${height}-${lang}-setup-zoom.png`, fullPage: true })
+        await page.locator('html').evaluate(el => { el.style.zoom = '' })
       }
 
       // language toggle updates <html lang> and texts
@@ -147,12 +221,22 @@ try {
   const fixturePage = await fixtureContext.newPage()
   await fixturePage.addInitScript(() => localStorage.setItem('dwyt-lang', 'en'))
   const context = await (await fixtureContext.request.get(`${base.origin}/api/context`)).json()
+  const simulatedActions = {
+    '/api/services/headroom/start': {},
+    '/api/services/headroom/stop': {},
+    '/api/headroom/stats-url': {},
+    '/api/codebase/open-ui': {},
+    '/api/mcp/configure': { clients: ['opencode'] },
+  }
   await fixtureContext.route('**/*', route => {
     const url = new URL(route.request().url())
-    if (url.origin !== base.origin || route.request().method() !== 'GET') return route.abort()
+    if (url.origin !== base.origin) return route.abort()
+    if (Object.hasOwn(simulatedActions, url.pathname)) return route.fulfill({ json: simulatedActions[url.pathname] })
+    if (route.request().method() !== 'GET') return route.abort()
+    if (url.pathname === '/api/status') return route.fulfill({ json: { components: {} } })
     if (url.pathname === '/api/tool-details') {
       const detail = n => ({ tokens_saved: n, scope: 'project', provenance: { tokens_saved: 'observed' }, repos: [], uptime_secs: 0, uptime_label: '' })
-      return route.fulfill({ json: { 'codebase-memory-mcp': detail(9900), rtk: detail(100) } })
+      return route.fulfill({ json: { 'codebase-memory-mcp': detail(9900), rtk: detail(100), headroom: { ...detail(50000), scope: 'global' }, obsidian: detail(0) } })
     }
     if (url.pathname === '/api/telemetry/timeseries') {
       return route.fulfill({ json: { window: '6h', bucket_secs: 60, buckets: 1, points: [{ t: 1, input: 100, saved: 25, requests: 1 }] } })
@@ -165,11 +249,28 @@ try {
   const segments = await fixturePage.locator('.treemap-seg').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().width))
   assert.equal(segments.length, 2)
   assert.ok(Math.abs(segments[0] / segments[1] - 99) < 2, `99:1 treemap was distorted: ${segments}`)
+  const legend = await fixturePage.locator('.legend-value').allTextContents()
+  assert.deepEqual(legend, ['10K · 99%', '100 · 1%', '—', '0 · 0%'])
   await fixturePage.locator('details.card:has-text("Diagnostics") > summary').first().click()
   await fixturePage.locator('.spark-bar.saved').waitFor()
   const inputHeight = (await fixturePage.locator('.spark-bar.input').boundingBox()).height
   const savedHeight = (await fixturePage.locator('.spark-bar.saved').boundingBox()).height
   assert.ok(inputHeight > 0 && Math.abs(savedHeight / inputHeight - 0.25) < 0.01, 'sparkbars must share one scale')
+
+  await fixturePage.getByRole('button', { name: 'Expand all' }).click()
+  const tools = fixturePage.locator('.tools-grid > details')
+  for (const [card, name, endpoint, method] of [
+    [0, /Open Graph/, '/api/codebase/open-ui', 'POST'],
+    [2, /Open Stats/, '/api/headroom/stats-url', 'GET'],
+    [2, /Start/, '/api/services/headroom/start', 'POST'],
+    [2, /Stop/, '/api/services/headroom/stop', 'POST'],
+    [3, /Configure MCP|Reconfigure MCP/, '/api/mcp/configure', 'POST'],
+  ]) {
+    await Promise.all([
+      fixturePage.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === method && r.ok(), { timeout: 6000 }),
+      tools.nth(card).getByRole('button', { name }).click({ timeout: 6000 }),
+    ]).catch(error => { throw new Error(`Simulated dashboard action ${method} ${endpoint}`, { cause: error }) })
+  }
   await fixtureContext.close()
   assert.deepEqual(issues, [], `issues found:\n${issues.join('\n')}`)
 } finally {

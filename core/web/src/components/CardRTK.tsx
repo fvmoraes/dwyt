@@ -33,7 +33,7 @@ export default function CardRTK({ indexPath, repoName, t, component, getDetail, 
         <CardHeader icon="❯" label={t.terminalOptimized} color="var(--sky)" state={state} badgeText={b} />
         <CardPeek value={saved} label={t.tokensSavedLabel} side={fmtUptimeFromDet(det) || undefined} />
       </summary>
-      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+      <div className="card-body">
         <div className="metrics-3">
           <Metric label={t.tokensSavedLabel} value={saved} color="var(--sky)" />
           <Metric label={t.commands} value={commands} />

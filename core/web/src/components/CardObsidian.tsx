@@ -114,7 +114,7 @@ export default function CardObsidian(props: Props) {
         <CardHeader icon="✦" label={t.obsidianActive} color="var(--mauve)" state={state} badgeText={badgeText} />
         <CardPeek value={saved} label={t.tokensSavedLabel} side={obsidianCount != null ? `${fmtKnown(obsidianCount)} ${t.memories}` : undefined} />
       </summary>
-      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+      <div className="card-body">
         <div className="metrics-3">
           <Metric label={t.tokensSavedLabel} value={saved} color="var(--mauve)" sub={det?.savings_basis} />
           <Metric label={t.vaultFilesLabel} value={obsidianCount != null ? String(obsidianCount) : '-'} />
@@ -179,16 +179,16 @@ export default function CardObsidian(props: Props) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <details open={searchOpen} onToggle={e => setSearchClosed(!(e.target as HTMLDetailsElement).open)}>
             <summary className="tech-summary">{t.searchKnowledge}<span className="chevron" aria-hidden="true">▶</span></summary>
-            <div style={{ display: 'flex', gap: 8, paddingTop: 8 }}>
+            <div className="inline-form">
               <input type="search" aria-label={t.searchKnowledge} value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)} placeholder={t.searchKnowledge} style={{ flex: 1 }} />
+                 onChange={e => setSearchQuery(e.target.value)} placeholder={t.searchKnowledge} />
               <Button variant="primary" size="xs" label={t.search} onClick={onSearch} />
             </div>
-            {searchResult && <pre className="mono" style={{ fontSize: 11, color: 'var(--text-2)', maxHeight: 80, overflow: 'auto', margin: '8px 0 0' }}>{searchResult}</pre>}
+            {searchResult && <pre className="mono result-text">{searchResult}</pre>}
           </details>
           <details open={createOpen} onToggle={e => setCreateClosed(!(e.target as HTMLDetailsElement).open)}>
             <summary className="tech-summary">{t.createMemory}<span className="chevron" aria-hidden="true">▶</span></summary>
-            <div style={{ display: 'flex', gap: 8, paddingTop: 8 }}>
+            <div className="inline-form">
               <select aria-label={t.noteType} value={saveType} onChange={(e: ChangeEvent<HTMLSelectElement>) => setSaveType(e.target.value)}>
                 <option value="note">note</option>
                 <option value="decision">decision</option>
@@ -196,7 +196,7 @@ export default function CardObsidian(props: Props) {
                 <option value="error">error</option>
               </select>
               <input type="text" aria-label={t.saveMemoryPlaceholder} value={saveContent}
-                onChange={e => setSaveContent(e.target.value)} placeholder={t.saveMemoryPlaceholder} style={{ flex: 1 }} />
+                 onChange={e => setSaveContent(e.target.value)} placeholder={t.saveMemoryPlaceholder} />
               <Button variant="primary" size="xs" label={savingBrain ? '...' : (t.saveMemory || 'Save')} onClick={onSave} loading={savingBrain} />
             </div>
           </details>

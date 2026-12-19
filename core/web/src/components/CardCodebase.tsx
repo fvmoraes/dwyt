@@ -46,7 +46,7 @@ export default function CardCodebase(props: Props) {
         <CardHeader icon="⌗" label={t.codeMap} color="var(--green)" state={state} badgeText={b} />
         <CardPeek value={saved} label={t.tokensSavedLabel} side={isIndexed ? t.indexed : state === 'not_installed' ? t.notInstalled : t.notIndexed} />
       </summary>
-      <div style={{ padding: 'var(--pad-sm) var(--pad) var(--pad)' }}>
+      <div className="card-body">
         <div className="metrics-3">
           <Metric label={t.tokensSavedLabel} value={saved} color="var(--green)" sub={det?.savings_basis} />
           <Metric label={t.indexStatusLabel} value={isIndexed ? t.indexed : (state === 'not_installed' ? t.notInstalled : t.notIndexed)} color={isIndexed ? 'var(--text)' : 'var(--text-3)'} size="sm" />
