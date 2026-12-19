@@ -64,6 +64,14 @@ var scaffoldOnlyIndexFiles = map[string]bool{
 	"index.md": true,
 }
 
+// VaultIsScaffoldOnly reports whether the vault directory holds only
+// DWYT-generated scaffolding. It is the exported view of the GC's own test,
+// used by the dashboard to tell GC work (automatic, silent) from migration
+// work (manual, user-facing) before deciding what to surface.
+func VaultIsScaffoldOnly(vaultDir string) bool {
+	return vaultIsScaffoldOnly(vaultDir)
+}
+
 // vaultIsScaffoldOnly reports whether the vault directory holds only
 // DWYT-generated scaffolding. Any regular file outside the generated set —
 // including an unexpected file inside a scaffold folder — marks the vault as

@@ -513,6 +513,61 @@ func (s *Store) PruneMetricEvents(olderThanUnix int64) error {
 	return err
 }
 
+// metricLedgerTables lists every table that holds usage statistics for a
+// project: the tool metric ledger with its cumulative cursor, the MCP usage
+// rollups and their event trail, and Headroom's savings counter. The reset
+// functions clear them in one transaction so the dashboard can never show a
+// half-cleared mixture of old and new numbers.
+var metricLedgerTables = []string{
+	"metric_events",
+	"metric_cursor",
+	"mcp_usage",
+	"mcp_usage_events",
+	"headroom_savings",
+}
+
+// ResetProjectMetrics wipes every statistics ledger row of one project and
+// returns how many rows each table lost. Projects themselves (identity,
+// index metadata) are untouched.
+func (s *Store) ResetProjectMetrics(projectID string) (map[string]int64, error) {
+	return s.resetMetrics(func(table string) (sql.Result, error) {
+		return s.db.Exec(`DELETE FROM `+table+` WHERE project_id = ?`, projectID)
+	})
+}
+
+// ResetAllMetrics wipes every statistics ledger row of every project. The
+// per-table deleted counts let the CLI and the API report what was cleared.
+func (s *Store) ResetAllMetrics() (map[string]int64, error) {
+	return s.resetMetrics(func(table string) (sql.Result, error) {
+		return s.db.Exec(`DELETE FROM ` + table)
+	})
+}
+
+func (s *Store) resetMetrics(deleteFor func(table string) (sql.Result, error)) (map[string]int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	deleted := make(map[string]int64, len(metricLedgerTables))
+	for _, table := range metricLedgerTables {
+		res, err := deleteFor(table)
+		if err != nil {
+			return nil, err
+		}
+		n, _ := res.RowsAffected()
+		deleted[table] = n
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return deleted, nil
+}
+
+// headroom_savings keys rows by project_id but stores no event trail; the
+// generic delete above covers it. ResetProjectMetrics on a project that was
+// never indexed deletes zero rows and is a harmless no-op.
+
 func (s *Store) MarkIndexed(path string, nodes, edges int) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := s.db.Exec(

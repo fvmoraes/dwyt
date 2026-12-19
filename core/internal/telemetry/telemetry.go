@@ -643,6 +643,40 @@ func (s *Store) Prune(olderThan time.Time) error {
 	return err
 }
 
+// Reset deletes the observed-usage ledgers — LLM request events and task
+// outcomes — for one project (projectID != "") or for all of them. It is the
+// telemetry half of a statistics reset: housekeeper_runs are lifecycle
+// bookkeeping, not usage statistics, and survive. Returns the per-table
+// deleted row counts so the caller can report what was cleared.
+func (s *Store) Reset(projectID string) (map[string]int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	deleted := make(map[string]int64, 2)
+	for _, table := range []string{"llm_request_events", "task_outcomes"} {
+		var (
+			res sql.Result
+			err error
+		)
+		if projectID == "" {
+			res, err = tx.Exec(`DELETE FROM ` + table)
+		} else {
+			res, err = tx.Exec(`DELETE FROM `+table+` WHERE project_id = ?`, projectID)
+		}
+		if err != nil {
+			return nil, err
+		}
+		n, _ := res.RowsAffected()
+		deleted[table] = n
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return deleted, nil
+}
+
 // RecentRequests returns the newest events for a project, for a debugging view.
 func (s *Store) RecentRequests(projectID string, limit int) ([]RequestEvent, error) {
 	if limit <= 0 {

@@ -8,6 +8,15 @@ All notable changes to DWYT are documented here.
 
 ### Features
 
+- **Statistics reset with two scopes** — `dwyt stats reset` clears the usage
+  ledgers (tool metric events and cursor, MCP usage and its event trail,
+  Headroom savings, observed LLM request events, task outcomes) for **every
+  project**; `--project /path` scopes the reset to one project. The dashboard
+  gains the same power per indexed project: a *Reset stats* action on the
+  Current Session card (`POST /api/stats/reset`) with a confirmation dialog
+  that states the scope. Projects, index metadata and Obsidian vaults are
+  never touched, and the response reports exactly how many rows each ledger
+  lost.
 - **Update guardrail** — `dwyt install` (which the DWYT installer runs when
   updating) keeps every managed dependency at its latest release with update
   coordination: when the codebase-memory-mcp binary actually changes, agent
@@ -65,6 +74,14 @@ All notable changes to DWYT are documented here.
 
 ### Fixes
 
+- **The vault-migration card no longer nags about ghost vaults** — the
+  dry-run report and the startup pass now treat a hash-only vault that no
+  project claims and that holds nothing but generated scaffolding as GC work
+  (listed under `gc`, swept automatically) instead of `unidentifiable`
+  migration work. Previously every ghost older versions left behind kept the
+  card warning "needs manual resolution" between restarts and flooded the
+  log with per-vault warnings; vaults with any real content still surface
+  for a human decision.
 - Windows Obsidian installer failures are no longer discarded: the silent-mode
   fallback reports both exit results with the installer's own output, the
   post-install wait is 120 s (Electron installers unpack asynchronously), the

@@ -12,6 +12,8 @@ It works with Claude Code, Codex, Copilot, Kiro, Cursor, and OpenCode, all manag
 | **RTK** | Terminal output compression (CLI, not an MCP) |
 | **Headroom** | Optional transport-level API compression — never a source of truth |
 
+![DWYT dashboard](docs/images/dashboard-overview.png)
+
 ## What v5 adds
 
 - **Session intelligence** — the dashboard answers "what did DWYT save *in this sitting*": per-session savings, MCP calls, observed LLM throughput (tokens/s) and models used, on the main screen.
@@ -72,6 +74,7 @@ The UI opens at `http://localhost:2737` with your project pre-loaded. **Everythi
 | `dwyt /path` | Open in a specific directory |
 | `dwyt` | Open in CWD |
 | `dwyt status` | Quick terminal status |
+| `dwyt stats reset` | Reset usage statistics for **every project** (`--project /path` scopes to one) |
 | `dwyt bench` | Deterministic benchmark (five scenarios, four arms, honest `claim_allowed: false`) |
 | `dwyt config show\|init\|validate` | Manage `~/.dwyt/config/dwyt.json` (prints the effective config) |
 | `dwyt stop` | Stop all services |
@@ -110,7 +113,7 @@ dwyt .
 ## The Tools
 
 There is no global priority order. Tools are used in the stage that calls
-for them (see the [Optimizer Law](docs/04-optimizer-law.md)):
+for them (see the [Optimizer Law](docs/laws/optimizer-law.md)):
 
 1. **PLAN** — `dwyt_optimizer` establishes the context budget, output contract and retrieval envelope before broad retrieval.
 2. **RETRIEVE** — `dwyt_codebase` supplies current code structure; `dwyt_obsidian` supplies memory, decisions, tasks and handoff context.
@@ -132,6 +135,8 @@ rtk cargo test
 
 Metrics are filtered per project — the card shows commands executed and tokens saved in the current directory.
 
+![RTK card](docs/images/card-rtk.png)
+
 ### Codebase — structural code map
 
 A code graph that enables structural navigation without file-by-file grep. It is the source of truth for symbols, dependencies, calls, routes, and impact analysis. Indexing is on-demand: click "Index" when you want to analyze the project.
@@ -142,7 +147,9 @@ Managed by the internal **ProcessManager**:
 - Dynamic port (9749, falls back to alternatives if occupied)
 - **View Logs** button for real diagnostics on failure
 
-The Codebase card shows a local `Tokens Saved` estimate when an index exists, and the global dashboard total includes that estimate. See [Codebase Law](docs/05-codebase-law.md) and [Tokens Saved](docs/07-tokens-saved.md).
+The Codebase card shows a local `Tokens Saved` estimate when an index exists, and the global dashboard total includes that estimate. See [Codebase Law](docs/laws/codebase-law.md) and [Tokens Saved](docs/metrics/tokens-saved.md).
+
+![Codebase card](docs/images/card-codebase.png)
 
 ### Obsidian — mandatory memory
 
@@ -186,7 +193,9 @@ Each project gets an **Obsidian vault** at `~/.dwyt/projects/<id>_<project-name>
 | `POST /api/obsidian/summarize` | Rebuild the vault summary |
 | `POST /api/obsidian/context` | Save complete task/session context |
 
-The Obsidian card shows a local `Tokens Saved` estimate based on markdown vault size. See [Obsidian Law](docs/06-obsidian-law.md) and [Tokens Saved](docs/07-tokens-saved.md).
+The Obsidian card shows a local `Tokens Saved` estimate based on markdown vault size. See [Obsidian Law](docs/laws/obsidian-law.md) and [Tokens Saved](docs/metrics/tokens-saved.md).
+
+![Obsidian card with the Native Memory Intelligence counters](docs/images/card-obsidian.png)
 
 ### Context Optimizer — `dwyt_optimizer`
 
@@ -201,48 +210,32 @@ The efficiency-policy MCP. Every decision is a deterministic function of metadat
 
 Its dashboard card sits next to the **Current Session** card, which reports the sitting's savings, MCP calls, and observed LLM throughput (tokens/s, models) — estimated figures are always labelled `(est.)`, never passed off as observations.
 
+![Context Optimizer card](docs/images/card-optimizer.png)
+
 ### Headroom — compatible API compression
 
 A proxy/cache optimization for compatible AI clients. DWYT owns the proxy through its ProcessManager and configures supported clients with Headroom's non-interactive, durable `init` command rather than interactive `wrap` commands. Codex authenticated through ChatGPT/OAuth is skipped. Headroom is an optimization only; it is not memory and not a source of code truth. If installed but inactive, DWYT reports it as `installed (launch on demand)` instead of a critical error.
+
+![Headroom card](docs/images/card-headroom.png)
 
 ---
 
 ## Dashboard
 
-```
-┌───────────────────────────────────────────────────────────────────┐
-│  🤓 DWYT       [Auto 10s Off 5s] [Period 1h 6h 24h 2d 7d All]     │
-│                [↺ Refresh] [Logs] [← Setup]                       │
-├───────────────────────────────────────────────────────────────────┤
-│  🛡️ my-project  DWYT is protecting this project  🧠 12 obsidian files │
-│                                                                   │
-│  ┌───────────────────────────────────────────────────────────┐    │
-│  │  Without DWYT     │  With DWYT        │  Total Savings    │    │
-│  │  2.4M tokens      │  480K tokens      │  1.9M  ↓ 80%     │    │
-│  │  would be spent   │  spent            │                   │    │
-│  │                   │                   │  Obsidian | RTK   │    │
-│  │                   │                   │  Headroom|Codebase│    │
-│  └───────────────────────────────────────────────────────────┘    │
-│                                                                   │
-│  ┌────────────────────────┐  ┌────────────────────────┐          │
-│  │  CODEBASE         🟢   │  │  RTK               🟢 │          │
-│  │  Code graph — …        │  │  Terminal output —  … │          │
-│  └────────────────────────┘  └────────────────────────┘          │
-│  ┌────────────────────────┐  ┌────────────────────────┐          │
-│  │  HEADROOM         🟢   │  │  OBSIDIAN          🟢 │          │
-│  └────────────────────────┘  └────────────────────────┘          │
-│  ┌────────────────────────┐  ┌────────────────────────┐          │
-│  │  CONTEXT OPTIMIZER 🟢  │  │  CURRENT SESSION   🟢 │          │
-│  │  Context reduction 42% │  │  Tokens saved   31.2K │          │
-│  │  Avoided tokens  1.2M  │  │  Tokens / s   ~14.2   │  (est.)  │
-│  │  Cache hit        38%  │  │  Models: gpt-5 · 78%  │          │
-│  │  Cost (obs.) $0.42    │  │  MCP calls          9 │          │
-│  │  [Preview] [Run]       │  │  ▾ previous sessions  │          │
-│  └────────────────────────┘  └────────────────────────┘          │
-└───────────────────────────────────────────────────────────────────┘
-```
+![Dashboard — token overview and tool cards](docs/images/dashboard-overview.png)
 
-**Each card** shows the tool name, a one-line description, and its real state — lifecycle states come from the service reconciler, so a warming service shows **🟡 Starting** (never a red offline), two consecutive failed probes show 🟡 Degraded, and a state DWYT cannot observe renders as ⚪ Unknown, not offline. Cards fill their grid cell, so each pair aligns perfectly. The savings window defaults to **6h** and auto-refresh to **10s** — a value the backend could not measure renders as "—", never as a fake zero. See [Startup Lifecycle & Service Status](docs/02-startup-lifecycle.md).
+**Each card** shows the tool name, a one-line description, and its real state — lifecycle states come from the service reconciler, so a warming service shows **🟡 Starting** (never a red offline), two consecutive failed probes show 🟡 Degraded, and a state DWYT cannot observe renders as ⚪ Unknown, not offline. Cards fill their grid cell, so each pair aligns perfectly. The savings window defaults to **6h** and auto-refresh to **10s** — a value the backend could not measure renders as "—", never as a fake zero. The baseline tiles ("Without / With DWYT") only appear when every contributing tool carries a measured "without DWYT" denominator; otherwise the savings total still shows and the derivation says why. See [Startup Lifecycle & Service Status](docs/architecture/runtime.md).
+
+### Current session and statistics reset
+
+The **Current Session** card answers "what did DWYT save *in this sitting*": per-session savings, MCP calls, and observed LLM throughput (tokens/s, models), with previous sessions listed below.
+
+![Current Session card with the per-project statistics reset](docs/images/card-session.png)
+
+Statistics reset has two scopes:
+
+- **Per project (dashboard)** — the *Reset stats* button on the Current Session card clears the usage ledgers of the indexed project: tool metric events, MCP usage, Headroom savings, observed LLM request events and task outcomes. Projects, indexes and Obsidian vaults are never touched, and a confirmation dialog states the scope before anything is deleted.
+- **Global (CLI)** — `dwyt stats reset` clears the same ledgers for **every project** at once; pass `--project /path` to scope it to a single project. It writes straight to `~/.dwyt/dwyt.db` (WAL + busy timeout), so it works whether the dashboard daemon is running or not.
 
 ---
 
@@ -250,31 +243,7 @@ A proxy/cache optimization for compatible AI clients. DWYT owns the proxy throug
 
 On first run, the UI opens the Setup Wizard. **Obsidian is mandatory** and pre-selected. Other tools are optional.
 
-```
-┌─────────────────────────────────────────────────────────┐
-│  🤓 DWYT                    [Install →] [Dashboard →]   │
-├─────────────────────────────────────────────────────────┤
-│  ▾ Tools                     4 of 4 selected            │
-│  ┌─────────────────────────────────────────────────┐    │
-│  │ ● Obsidian (ON)  Obsidian vault — project       │    │
-│  │ ● Codebase       Code graph — structural        │    │
-│  │ ● Headroom       API call compression           │    │
-│  │ ● RTK            Terminal output compression    │    │
-│  └─────────────────────────────────────────────────┘    │
-│                                                         │
-│  ▾ AI Clients                8 of 8 selected            │
-│  ┌─────────────────────────────────────────────────┐    │
-│  │ ● Claude Code   ● Codex   ● GitHub Copilot      │    │
-│  │ ● Kiro          ● Cursor  ● OpenCode            │    │
-│  │ ● Windsurf      ● Continue                       │    │
-│  └─────────────────────────────────────────────────┘    │
-│                                                         │
-│  ▾ Project                   /home/user/my-project      │
-│  ┌─────────────────────────────────────────────────┐    │
-│  │ /home/user/my-project           [Select]        │    │
-│  └─────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────┘
-```
+![Setup wizard — location, tools and AI harness](docs/images/setup-wizard.png)
 
 Click **Install →** and DWYT downloads and configures Codebase, Headroom, and RTK. It generates instruction files for each selected AI client. Once the proxy is healthy, DWYT runs the supported non-interactive `headroom init` setup; Codex Headroom setup only runs for API-key login. It then starts services and opens the Dashboard.
 
@@ -357,9 +326,9 @@ Setup creates or updates these files in the project directory. Local configs wit
 3. **EXECUTE** — RTK prefix for shell commands
 4. **REDUCE** — tool-output compaction, cache guidance, output contracts
 
-The generated instructions enforce the [Optimizer Law](docs/04-optimizer-law.md), the [Codebase Law](docs/05-codebase-law.md) and the [Obsidian Law](docs/06-obsidian-law.md). DWYT updates only its managed blocks and preserves user content outside those blocks.
+The generated instructions enforce the [Optimizer Law](docs/laws/optimizer-law.md), the [Codebase Law](docs/laws/codebase-law.md) and the [Obsidian Law](docs/laws/obsidian-law.md). DWYT updates only its managed blocks and preserves user content outside those blocks.
 
-For which component owns what — Optimizer, Brain, Code Intelligence, Housekeeper, Memory Compiler — read [Architecture v5](docs/03-architecture-v5.md).
+For which component owns what — Optimizer, Brain, Code Intelligence, Housekeeper, Memory Compiler — read [Architecture v5](docs/architecture/overview.md).
 
 ---
 
@@ -462,7 +431,7 @@ GET  /api/kiro/power/status
 POST /api/kiro/power/refresh
 ```
 
-See [Kiro Power](docs/08-kiro-power.md).
+See [Kiro Power](docs/integrations/kiro-power.md).
 
 ---
 

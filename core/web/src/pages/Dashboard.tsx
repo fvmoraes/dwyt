@@ -781,7 +781,7 @@ export default function Dashboard() {
               return r
             }}
           />
-          <CardSession t={t} badge={s => badge(s, t)} projectPath={indexPath || undefined} session={session} />
+          <CardSession t={t} badge={s => badge(s, t)} projectPath={indexPath || undefined} session={session} onResetStats={pollAll} />
         </div>
       </section>
 

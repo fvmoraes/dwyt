@@ -179,6 +179,9 @@ export const T = {
     sessionModelsNone: 'No provider-reported usage in this session yet. Agents report it with dwyt_report_usage \u2014 then the models, token totals and tokens/s show up here.',
     sessionNone: 'No activity yet — use the tools and the session appears here.',
     sessionPrevious: 'Previous sessions',
+    statsReset: 'Reset stats',
+    statsResetConfirm: 'Reset ALL statistics for this project? Tokens saved, MCP calls and LLM usage ledgers are cleared. Projects, indexes and vaults are kept.',
+    statsResetScope: 'Clears this project\u2019s saved/spent token ledgers — global reset: dwyt stats reset',
 
     // v5 Context Optimizer card. "—" is shown wherever the backend could not
     // measure a value, so the hints explain what observed vs estimated means.
@@ -378,6 +381,9 @@ export const T = {
     sessionModelsNone: 'Nenhum uso reportado pelo provider nesta sess\u00E3o ainda. Os agents reportam com dwyt_report_usage \u2014 a\u00ED aparecem os modelos, totais de tokens e tokens/s aqui.',
     sessionNone: 'Nenhuma atividade ainda — use as ferramentas e a sessão aparece aqui.',
     sessionPrevious: 'Sessões anteriores',
+    statsReset: 'Resetar estatísticas',
+    statsResetConfirm: 'Resetar TODAS as estatísticas deste projeto? Tokens economizados, chamadas MCP e registros de uso de LLM serão apagados. Projetos, índices e vaults são preservados.',
+    statsResetScope: 'Limpa os registros de tokens economizados/gastos deste projeto — reset geral: dwyt stats reset',
 
     // Card do Context Optimizer (v5). "—" aparece sempre que o backend não pôde
     // medir o valor; as dicas explicam a diferença entre observado e estimado.
