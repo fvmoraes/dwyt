@@ -25,6 +25,9 @@ const codebaseHealthPath = "/"
 // managedServices is the single policy declaration used by production and by
 // lazily-constructed controllers in focused handler tests.
 func (ds *DashboardServer) managedServices() []ManagedService {
+	if ds != nil && ds.managedServicesOverride != nil {
+		return ds.managedServicesOverride
+	}
 	codebaseRequested := 9749
 	headroomRequested := ds.HeadroomRequestedPort
 	if headroomRequested <= 0 {
@@ -43,6 +46,14 @@ func (ds *DashboardServer) managedServices() []ManagedService {
 			},
 			ValidateIdentity:     validateHTTPServiceIdentity("codebase"),
 			PublishEffectivePort: toolstatus.SetCodebasePort,
+			// The daemon keeps its UI port in its own persisted settings, so
+			// the effective endpoint can differ from DWYT's request (occupied
+			// default, custom port, upgrade). Adoption scans the same bounded
+			// fallback range the spawn path uses instead of starting a
+			// duplicate daemon on a port CBM will never bind.
+			AdoptPorts: func() []int {
+				return codebaseAdoptPorts(codebaseRequested)
+			},
 		},
 		{
 			Name:          "headroom",
@@ -177,10 +188,45 @@ func (ds *DashboardServer) lifecycleOperationContext() context.Context {
 	return context.Background()
 }
 
+// serviceIdentityMarkers returns the accepted identity markers for a managed
+// service. codebase-memory-mcp 0.13+ serves its UI as "CBM Lens"; older
+// builds embedded "codebase" in the title. Both spellings identify the same
+// DWYT-managed service, and both stay strict: an unrelated HTTP 200 that
+// matches neither marker is never adopted or killed.
+func serviceIdentityMarkers(service string) []string {
+	if service == "codebase" {
+		return []string{"codebase", "cbm lens"}
+	}
+	return []string{service}
+}
+
+// codebaseAdoptPorts mirrors the bounded fallback range of the spawn path
+// (FindFreePortE): requested port first, then up to four alternatives.
+func codebaseAdoptPorts(requested int) []int {
+	if requested <= 0 || requested > 65535 {
+		return nil
+	}
+	ports := make([]int, 0, 5)
+	for offset := 0; offset < 5 && requested+offset <= 65535; offset++ {
+		ports = append(ports, requested+offset)
+	}
+	return ports
+}
+
 // validateHTTPServiceIdentity is deliberately conservative. Adoption requires
 // an explicit service marker in a response header or JSON field; an unrelated
 // localhost endpoint that merely returns HTTP 200 is never adopted or killed.
 func validateHTTPServiceIdentity(expected string) func(context.Context, string) (bool, error) {
+	markers := serviceIdentityMarkers(expected)
+	matchesAny := func(value string) bool {
+		lower := strings.ToLower(value)
+		for _, marker := range markers {
+			if strings.Contains(lower, marker) {
+				return true
+			}
+		}
+		return false
+	}
 	return func(ctx context.Context, endpoint string) (bool, error) {
 		if ctx == nil {
 			ctx = context.Background()
@@ -198,7 +244,7 @@ func validateHTTPServiceIdentity(expected string) func(context.Context, string) 
 		if response.StatusCode != http.StatusOK {
 			return false, nil
 		}
-		if marker := strings.ToLower(response.Header.Get("X-DWYT-Service")); strings.Contains(marker, expected) {
+		if matchesAny(response.Header.Get("X-DWYT-Service")) {
 			return true, nil
 		}
 		body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
@@ -208,7 +254,7 @@ func validateHTTPServiceIdentity(expected string) func(context.Context, string) 
 		// HTML services (codebase-memory-mcp graph UI) carry their marker in
 		// the document title instead of a header or a JSON field.
 		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/html") {
-			if title := extractHTMLTitle(string(body)); strings.Contains(strings.ToLower(title), expected) {
+			if title := extractHTMLTitle(string(body)); matchesAny(title) {
 				return true, nil
 			}
 		}
@@ -218,7 +264,7 @@ func validateHTTPServiceIdentity(expected string) func(context.Context, string) 
 		}
 		for _, key := range []string{"service", "name", "component", "tool"} {
 			marker, _ := payload[key].(string)
-			if strings.Contains(strings.ToLower(marker), expected) {
+			if matchesAny(marker) {
 				return true, nil
 			}
 		}

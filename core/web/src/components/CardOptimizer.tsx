@@ -58,9 +58,9 @@ export default function CardOptimizer({ t, badge, payload, onHousekeeper }: Prop
       : '-'
 
   return (
-    <details className="card" open>
+    <details className="card">
       <summary>
-        <CardHeader icon="⚡" label={t.optimizerTitle} color="var(--yellow)" state={state} badgeText={b} />
+        <CardHeader icon="⚡" label={t.optimizerTitle} color="var(--blue)" state={state} badgeText={b} />
         <CardPeek value={avoided} label={t.optimizerAvoidedTokens} side={capability?.state} />
       </summary>
       <div className="card-body">
@@ -73,7 +73,7 @@ export default function CardOptimizer({ t, badge, payload, onHousekeeper }: Prop
         <Row label={t.optimizerCacheControl} value={capability?.state ?? '-'} title={capability?.note || t.optimizerCacheControlHint} />
         <Row
           label={t.optimizerCostObserved}
-          value={usd(summary?.observed_cost_usd, summary?.coverage.cost_reported_requests)}
+          value={usd(summary?.observed_cost_usd, summary?.coverage?.cost_reported_requests)}
           title={t.optimizerObservedHint}
         />
         <Row label={t.optimizerCostEstimated} value={estimatedCost(summary)} title={t.optimizerEstimatedHint} />

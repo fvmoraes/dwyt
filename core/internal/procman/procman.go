@@ -3,6 +3,7 @@ package procman
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -42,10 +43,18 @@ type ManagedProcess struct {
 	PID           int
 	StartedAt     time.Time
 	LogDir        string
-	cmd           *exec.Cmd     // handle to the running child, for reaping
-	done          chan struct{} // closed by the reaper after it clears PID/cmd on child exit
-	logFiles      []*os.File    // stdout/stderr handles, closed when the child exits
-	logMu         sync.Mutex    // guards logFiles; separate from mu to avoid deadlock between Stop (holds opMu, waits for done) and the reaper
+	// KeepStdin holds the spawned process's stdin open for its lifetime.
+	// The codebase daemon is session-managed by upstream: its lifetime ends
+	// when the last committed MCP client disconnects, so the process DWYT
+	// spawns is the session keeper of the UI it adopts. Closing stdin after a
+	// successful healthcheck (the default for self-serving HTTP services)
+	// made that client exit and took the healthy daemon down with it.
+	KeepStdin bool
+	cmd       *exec.Cmd     // handle to the running child, for reaping
+	done      chan struct{} // closed by the reaper after it clears PID/cmd on child exit
+	logFiles  []*os.File    // stdout/stderr handles, closed when the child exits
+	logMu     sync.Mutex    // guards logFiles and stdinPipe; separate from mu to avoid deadlock between Stop (holds opMu, waits for done) and the reaper
+	stdinPipe io.WriteCloser
 	// opMu serializes lifecycle operations (Start/Stop/Restart) for this one
 	// service. It is held for the whole operation, but never while probing
 	// HTTP, waiting for health, terminating a tree, or waiting for the child
@@ -98,6 +107,18 @@ func (pm *ProcessManager) Register(name, bin, healthURL string, port int, args .
 		// RequestedPort remembers what the caller asked for; the effective
 		// Port stays 0 until StartContext selects a free port for a spawn.
 		RequestedPort: port, Port: 0, HealthURL: healthURL,
+	}
+}
+
+// SetKeepStdin marks a service's spawned process as a session keeper: its
+// stdin stays open for the process lifetime instead of being closed right
+// after the healthcheck succeeds. Must be called after Register; re-registration
+// (tool source transitions) resets the flag, so callers re-apply it there.
+func (pm *ProcessManager) SetKeepStdin(name string, keep bool) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if mp := pm.processes[name]; mp != nil {
+		mp.KeepStdin = keep
 	}
 }
 
@@ -193,7 +214,12 @@ func (pm *ProcessManager) StartContext(ctx context.Context, name string) (*Servi
 	// MCP servers that use stdio need stdin to stay alive.
 	// For services with a healthURL (HTTP-based like codebase UI), we can close stdin.
 	// For stdio-based services, we keep stdin open indefinitely.
-	if mp.HealthURL != "" {
+	// KeepStdin services are an intermediate case: they answer an HTTP
+	// health endpoint, but the process itself is the upstream session keeper
+	// (codebase daemon), so its stdin must stay open for the process
+	// lifetime — closing it disconnects the session and takes the daemon
+	// down. The pipe is stored and closed by the reaper when the child exits.
+	if mp.HealthURL != "" && !mp.KeepStdin {
 		stdinPipe, err := cmd.StdinPipe()
 		if err != nil {
 			return &ServiceStatus{
@@ -203,6 +229,18 @@ func (pm *ProcessManager) StartContext(ctx context.Context, name string) (*Servi
 			}, err
 		}
 		defer func() { _ = stdinPipe.Close() }()
+	} else if mp.HealthURL != "" && mp.KeepStdin {
+		stdinPipe, err := cmd.StdinPipe()
+		if err != nil {
+			return &ServiceStatus{
+				Name: name, Status: "error", State: "error",
+				RequestedPort: requestedPort, EffectivePort: effectivePort, Port: effectivePort,
+				Error: fmt.Sprintf("open stdin: %v", err),
+			}, err
+		}
+		mp.logMu.Lock()
+		mp.stdinPipe = stdinPipe
+		mp.logMu.Unlock()
 	} else {
 		cmd.Stdin = os.Stdin
 	}
@@ -362,6 +400,13 @@ func (mp *ManagedProcess) closeLogFiles() {
 		}
 	}
 	mp.logFiles = nil
+	// Release a held session-keeper stdin pipe. The child is gone by the
+	// time this runs (reaper or failed-start cleanup); exec's Wait already
+	// closed its own end, so an error here is ignored.
+	if mp.stdinPipe != nil {
+		_ = mp.stdinPipe.Close()
+		mp.stdinPipe = nil
+	}
 }
 
 func (pm *ProcessManager) terminateProcessTreeContext(ctx context.Context, pid int) error {

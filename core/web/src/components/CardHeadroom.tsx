@@ -30,7 +30,7 @@ export default function CardHeadroom({ det, component, badge, repoName, indexPat
     : '-'
 
   return (
-    <details className="card" open>
+    <details className="card">
       <summary>
         <CardHeader icon="∿" label={t.compressionActive} color="var(--peach)" state={state} badgeText={badgeText} />
         <CardPeek value={saved} label={t.tokensSavedLabel} side={det?.uptime_label && det.uptime_label !== 'installed' ? det.uptime_label : undefined} />

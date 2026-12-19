@@ -264,6 +264,12 @@ func (ds *DashboardServer) replaceToolProcess(previous, next toolProcessSpec) (f
 
 func (ds *DashboardServer) registerToolProcess(spec toolProcessSpec) {
 	ds.ProcMan.Register(spec.service, spec.path, spec.healthURL, spec.port, spec.args...)
+	// Register resets per-process flags; re-apply the session-keeper stdin
+	// contract so a tool-source transition cannot silently break the
+	// codebase daemon's lifetime binding.
+	if spec.service == "codebase" {
+		ds.ProcMan.SetKeepStdin(spec.service, true)
+	}
 }
 
 func (ds *DashboardServer) startToolProcess(service string) (*procman.ServiceStatus, error) {

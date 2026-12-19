@@ -151,6 +151,27 @@ func TestApplyToolSourceProcessesRollsBackEarlierServiceWhenLaterServiceFails(t 
 		RuntimeState: runtimeState,
 		HeadroomPort: headroomPort,
 	}
+	// Spawn-path fixture: disable adoption so the reconciler created by
+	// startHeadroom cannot adopt the developer machine's real codebase
+	// daemon instead of re-starting the fixture's registered processes.
+	ds.managedServicesOverride = []ManagedService{
+		{
+			Name:          "codebase",
+			AutoStart:     true,
+			RequestedPort: codebasePort,
+			HealthURL: func() string {
+				return fmt.Sprintf("http://127.0.0.1:%d/health", codebasePort)
+			},
+		},
+		{
+			Name:          "headroom",
+			AutoStart:     false,
+			RequestedPort: headroomPort,
+			HealthURL: func() string {
+				return fmt.Sprintf("http://127.0.0.1:%d/health", headroomPort)
+			},
+		},
+	}
 	t.Cleanup(func() {
 		_, _ = pm.Stop("codebase")
 		_, _ = pm.Stop("headroom")
@@ -216,6 +237,27 @@ func startToolSourceTestServer(t *testing.T, headroomPath string) (*DashboardSer
 		ProcMan:      pm,
 		RuntimeState: runtimeState,
 		HeadroomPort: port,
+	}
+	// Spawn-path fixture: keep the reconciler created by startHeadroom away
+	// from the developer machine's real codebase daemon (identity-validated
+	// adoption now recognizes CBM Lens on 9749).
+	ds.managedServicesOverride = []ManagedService{
+		{
+			Name:          "codebase",
+			AutoStart:     true,
+			RequestedPort: 9749,
+			HealthURL: func() string {
+				return fmt.Sprintf("http://127.0.0.1:9749%s", codebaseHealthPath)
+			},
+		},
+		{
+			Name:          "headroom",
+			AutoStart:     false,
+			RequestedPort: port,
+			HealthURL: func() string {
+				return fmt.Sprintf("http://127.0.0.1:%d/health", port)
+			},
+		},
 	}
 	t.Cleanup(func() {
 		_, _ = pm.Stop("codebase")

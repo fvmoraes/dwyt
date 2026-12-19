@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/fvmoraes/dwyt/internal/db"
 	"github.com/fvmoraes/dwyt/internal/log"
 	"github.com/fvmoraes/dwyt/internal/procman"
 	toolstatus "github.com/fvmoraes/dwyt/internal/status"
@@ -99,7 +98,10 @@ func (ds *DashboardServer) apiCodebaseIndex(c *gin.Context) {
 					log.Warn("codebase index metadata update failed", log.Fields{"path": body.Path, "error": err.Error()})
 				}
 			}
-			ds.creditCodebaseUsage(body.Path)
+			// No savings credit here: a dashboard reindex is maintenance the
+			// AI client did not perform. Savings accrue only from MCP calls
+			// the proxy actually observed (recordMCPCall), matching the
+			// ledger's "lookups actually performed via the MCP" basis label.
 		}
 		ds.broadcastSSE("index_update", ds.codebaseProgress.progress)
 	}()
@@ -166,19 +168,6 @@ func (ds *DashboardServer) stopCodebaseForOpenUI(c *gin.Context) bool {
 		return false
 	}
 	return true
-}
-
-func (ds *DashboardServer) creditCodebaseUsage(projectPath string) {
-	if ds.Store == nil || projectPath == "" {
-		return
-	}
-	nodes, edges := ds.codebaseGraphStats(projectPath)
-	saved, used := codebaseCallEstimate(nodes, edges)
-	without := int64(0)
-	if saved > 0 {
-		without = saved + used
-	}
-	_ = ds.Store.AddMCPUsage(db.HashPath(projectPath), "codebase", 1, saved, without)
 }
 
 func (ds *DashboardServer) apiCodebaseStart(c *gin.Context) {

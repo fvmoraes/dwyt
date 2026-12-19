@@ -144,8 +144,13 @@ func TestCodebaseCallEstimateIsBoundedPerCall(t *testing.T) {
 	if big != small && big < small {
 		t.Fatalf("larger graph should not reduce per-call savings: small=%d big=%d", small, big)
 	}
-	if big > 25*72 {
-		t.Fatalf("per-call savings must stay bounded, got %d", big)
+	// The per-call ceiling stays deliberately conservative: eight symbol
+	// reads minus the query cost. 25×72 inflated the ledger ~4×.
+	if big > 8*64 {
+		t.Fatalf("per-call savings must stay bounded below 8*64, got %d", big)
+	}
+	if _, used := codebaseCallEstimate(100000, 300000); used != 120 {
+		t.Fatalf("per-call query cost = %d, want 120", used)
 	}
 }
 
@@ -254,7 +259,9 @@ func TestDetailCBMCPUsesCodebaseSQLiteGraphWhenStoreHasNoCounts(t *testing.T) {
 	}
 
 	// After a real codebase MCP interaction, savings accrue from the ledger.
-	ds.creditCodebaseUsage(projectPath)
+	// recordMCPCall is the same crediting path the proxy-observed usage API
+	// uses; a dashboard reindex intentionally does not credit savings.
+	ds.recordMCPCall("codebase", "search_graph")
 	detail = ds.detailCBMCP(projectPath)
 	if detail.TokensSaved <= 0 {
 		t.Fatalf("expected codebase token savings after a call, got %#v", detail)

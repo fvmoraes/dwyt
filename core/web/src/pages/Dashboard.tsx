@@ -109,7 +109,7 @@ export default function Dashboard() {
   const [refreshingKiroPower, setRefreshingKiroPower] = useState(false)
   // Cards start open (the packed layout reads best that way); Collapse all
   // still lets users fold the whole grid.
-  const [allOpen, setAllOpen] = useState(true)
+  const [allOpen, setAllOpen] = useState(false)
   // Defaults the product promises: auto-refresh every 10s and a 6h window.
   const reloadSecs = parseInt(searchParams.get('reload') || '10', 10)
   const savingsWindow = searchParams.get('window') || '6h'
@@ -427,28 +427,41 @@ export default function Dashboard() {
 
   // Distribution segments: only tools with a known scoped contribution enter
   // the map; unknown tools appear in the legend as "-" instead of being drawn.
+  // The optimizer segment comes from the request ledger (project-scoped
+  // telemetry for the same window), not from toolDetails, so it only enters
+  // when avoided tokens were actually reported with a known provenance.
+  const optimizerSaved = telemetry?.summary?.avoided_tokens ?? 0
+  const optimizerSource = telemetry?.summary?.provenance?.avoided_tokens
+  const optimizerKnown = isKnownSource(optimizerSource) && optimizerSaved > 0
   const toolColors: Record<string, string> = {
     'codebase-memory-mcp': 'var(--green)',
     rtk: 'var(--sky)',
     headroom: 'var(--peach)',
     obsidian: 'var(--mauve)',
+    optimizer: 'var(--blue)',
   }
-  const legendOrder = ['codebase-memory-mcp', 'rtk', 'headroom', 'obsidian']
+  const legendOrder = ['codebase-memory-mcp', 'rtk', 'headroom', 'obsidian', 'optimizer']
   const legendNames: Record<string, string> = {
     'codebase-memory-mcp': t.codeMap,
     rtk: t.terminalOptimized,
     headroom: t.compressionActive,
     obsidian: t.obsidianActive,
+    optimizer: t.optimizerTitle,
   }
   const segments = legendOrder
     .map(name => {
+      if (name === 'optimizer') {
+        if (!optimizerKnown) return null
+        return { name, saved: optimizerSaved, source: optimizerSource as string, color: toolColors[name] }
+      }
       const det = details[name]
       const source = det?.provenance?.tokens_saved
       if (!det || det.scope !== 'project' || !isKnownSource(source)) return null
-      return { name, saved: det.tokens_saved, color: toolColors[name] }
+      return { name, saved: det.tokens_saved, source: source as string, color: toolColors[name] }
     })
-    .filter((s): s is { name: string; saved: number; color: string } => !!s && s.saved > 0)
+    .filter((s): s is { name: string; saved: number; source: string; color: string } => !!s && s.saved > 0)
   const segmentSum = segments.reduce((a, s) => a + s.saved, 0)
+  const segmentByName = new Map(segments.map(s => [s.name, s]))
 
   return (
     <>
@@ -605,16 +618,23 @@ export default function Dashboard() {
               </div>
               <div className="legend">
                 {legendOrder.map(name => {
-                  const det = details[name]
-                  const source = det?.provenance?.tokens_saved
-                  const known = det && det.scope === 'project' && isKnownSource(source)
-                  const pct = known ? Math.round((det.tokens_saved / segmentSum) * 100) : null
+                  const seg = segmentByName.get(name)
+                  if (!seg) {
+                    return (
+                      <div key={name} className="legend-item">
+                        <i className="legend-dot" style={{ background: toolColors[name] }} aria-hidden="true" />
+                        <span className="legend-name">{legendNames[name]}</span>
+                        <span className="legend-value">—</span>
+                      </div>
+                    )
+                  }
+                  const pct = Math.round((seg.saved / segmentSum) * 100)
                   return (
                     <div key={name} className="legend-item">
-                      <i className="legend-dot" style={{ background: toolColors[name] }} aria-hidden="true" />
+                      <i className="legend-dot" style={{ background: seg.color }} aria-hidden="true" />
                       <span className="legend-name">{legendNames[name]}</span>
-                      <span className="legend-value" title={known ? det.tokens_saved.toLocaleString() : undefined}>
-                        {known ? `${source === 'estimated' ? '~' : ''}${fmtKnown(det.tokens_saved)} · ${pct}%` : '—'}
+                      <span className="legend-value" title={seg.saved.toLocaleString()}>
+                        {seg.source === 'estimated' ? '~' : ''}{fmtKnown(seg.saved)} · {pct}%
                       </span>
                     </div>
                   )
@@ -790,7 +810,7 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
   windowName: string
   projectPath?: string
 }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const [result, setResult] = useState<{ windowName: string; projectPath?: string; series: Timeseries | null }>()
   const current = result?.windowName === windowName && result.projectPath === projectPath ? result : undefined
   const series = current?.series
@@ -812,7 +832,7 @@ function DiagnosticsCard({ t, netSavings, windowName, projectPath }: {
   const hasActivity = maxInput > 0 || maxSaved > 0
 
   return (
-    <details className="card" open onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}>
+    <details className="card" onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary>
         <div className="card-head">
           <span className="card-icon" aria-hidden="true">⌗</span>
