@@ -13,12 +13,18 @@ fetch() {
   fi
 }
 
-# Atomic copy: stage to a sibling tmp, chmod, then mv. Avoids leaving DEST
-# in a half-written state if the copy is interrupted.
+# Atomic copy: stage to a sibling tmp, chmod, then mv. Every step must
+# succeed — moving a partial copy over DEST would corrupt the installed
+# binary (an ENOSPC mid-copy followed by an unconditional mv produced a
+# truncated binary and "segmentation fault" on every launch). Failing here
+# dies loudly BEFORE DEST is touched, so an existing working installation
+# survives a failed update.
 install_binary() {
   local src="$1"
   local tmp_dest="${DEST}.tmp.$$"
-  cp "$src" "$tmp_dest"; chmod +x "$tmp_dest"; mv -f "$tmp_dest" "$DEST"
+  cp "$src" "$tmp_dest" || { rm -f "$tmp_dest"; die "copy to $tmp_dest failed — check free disk space"; }
+  chmod +x "$tmp_dest" || { rm -f "$tmp_dest"; die "chmod $tmp_dest failed"; }
+  mv -f "$tmp_dest" "$DEST" || { rm -f "$tmp_dest"; die "moving $tmp_dest to $DEST failed"; }
 }
 
 # Verify a candidate binary actually matches this host's OS/arch. Local
