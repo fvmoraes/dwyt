@@ -60,6 +60,10 @@ type ProjectObsidian struct {
 	statsMu      sync.Mutex   `json:"-"`
 	statsCache   map[string]interface{}
 	statsAt      time.Time `json:"-"`
+	// saveSeq disambiguates note filenames for rapid/concurrent saves. The
+	// timestamp+UnixNano()%10000 suffix alone collides under load (10000 values
+	// cycle every 10µs), silently overwriting notes. Incremented under pb.mu.
+	saveSeq uint64 `json:"-"`
 }
 
 type BrainManager struct {
@@ -1061,7 +1065,7 @@ func (pb *ProjectObsidian) SaveContextSnapshot(snapshot ContextSnapshot) (path s
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", fmt.Errorf("obsidian context save: %w", err)
 	}
-	id := fmt.Sprintf("%s_context_%d", now.Format("2006-01-02_150405"), now.UnixNano()%10000)
+	id := pb.nextSaveIDLocked("context", now)
 	path = filepath.Join(dir, id+".md")
 
 	f, err := os.Create(path)
@@ -1154,6 +1158,15 @@ func (pb *ProjectObsidian) appendToTasksLogLocked(content string, now time.Time)
 	return appendFile(path, entry)
 }
 
+// nextSaveIDLocked builds a collision-safe note filename. Callers hold pb.mu, so
+// the monotonic saveSeq guarantees uniqueness even when the timestamp and
+// UnixNano()%10000 suffix repeat across rapid/concurrent saves. The leading
+// timestamp prefix is preserved for sortability and any prefix-based parsing.
+func (pb *ProjectObsidian) nextSaveIDLocked(entryType string, now time.Time) string {
+	pb.saveSeq++
+	return fmt.Sprintf("%s_%s_%d_%d", now.Format("2006-01-02_1504"), entryType, now.UnixNano()%10000, pb.saveSeq)
+}
+
 func (pb *ProjectObsidian) saveToLogsLocked(entryType, content string, tags []string, now time.Time) (retErr error) {
 	dir := filepath.Join(pb.brainDir, "logs")
 	switch entryType {
@@ -1167,7 +1180,7 @@ func (pb *ProjectObsidian) saveToLogsLocked(entryType, content string, tags []st
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("obsidian save: create log directory: %w", err)
 	}
-	id := fmt.Sprintf("%s_%s_%d", now.Format("2006-01-02_1504"), entryType, now.UnixNano()%10000)
+	id := pb.nextSaveIDLocked(entryType, now)
 	path := filepath.Join(dir, id+".md")
 	f, err := os.Create(path)
 	if err != nil {
@@ -1198,7 +1211,7 @@ func (pb *ProjectObsidian) saveToKnowledgeLocked(entryType, content string, tags
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("obsidian save: create knowledge directory: %w", err)
 	}
-	id := fmt.Sprintf("%s_%s_%d", now.Format("2006-01-02_1504"), entryType, now.UnixNano()%10000)
+	id := pb.nextSaveIDLocked(entryType, now)
 	path := filepath.Join(dir, id+".md")
 	f, err := os.Create(path)
 	if err != nil {
