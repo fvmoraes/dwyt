@@ -80,6 +80,12 @@ func unixEnvContent(dwytHome, dwytBin, dwytData string, headroomPort int) string
 			"export HEADROOM_PORT=%d\n"+
 			"export OPENAI_BASE_URL=%s\n"+
 			"export ANTHROPIC_BASE_URL=%s\n"+
+			"# Disable Headroom's server-side buffered CCR: with headroom_retrieve present it\n"+
+			"# forces stream:false upstream, which the OpenAI Responses API rejects for ChatGPT\n"+
+			"# OAuth (Codex plan) with 400 \"Stream must be set to true\". Retrieval stays\n"+
+			"# client-side via the OpenCode plugin's headroom_retrieve tool (issue #3082).\n"+
+			"# The daemon also passes --no-ccr-response-handling on the proxy command line.\n"+
+			"export HEADROOM_NO_CCR_RESPONSE_HANDLING=1\n"+
 			"# Codebase — store indexes in ~/.dwyt/codebase\n"+
 			"export CBM_CACHE_DIR=%s\n",
 		posixShellLiteral(dwytData),
@@ -182,6 +188,12 @@ func windowsEnvContent(dwytHome, dwytBin, dwytData string, headroomPort int) str
 			"$env:HEADROOM_PORT = %s\r\n"+
 			"$env:OPENAI_BASE_URL = %s\r\n"+
 			"$env:ANTHROPIC_BASE_URL = %s\r\n"+
+			"# Disable Headroom's server-side buffered CCR: with headroom_retrieve present it\r\n"+
+			"# forces stream:false upstream, which the OpenAI Responses API rejects for ChatGPT\r\n"+
+			"# OAuth (Codex plan) with 400 \"Stream must be set to true\". Retrieval stays\r\n"+
+			"# client-side via the OpenCode plugin's headroom_retrieve tool (issue #3082).\r\n"+
+			"# The daemon also passes --no-ccr-response-handling on the proxy command line.\r\n"+
+			"$env:HEADROOM_NO_CCR_RESPONSE_HANDLING = '1'\r\n"+
 			"# Codebase — store indexes in ~/.dwyt/codebase\r\n"+
 			"$env:CBM_CACHE_DIR = %s\r\n",
 		powerShellLiteral(dwytData),
@@ -262,6 +274,9 @@ func updateHeadroomEnvContent(content string, port int, windows bool, targets ..
 		{"HEADROOM_PORT", strconv.Itoa(port)},
 		{"OPENAI_BASE_URL", fmt.Sprintf("http://127.0.0.1:%d/v1", port)},
 		{"ANTHROPIC_BASE_URL", fmt.Sprintf("http://127.0.0.1:%d", port)},
+		// Keep the buffered-CCR opt-out present on port republish so a sync of an
+		// env file written by an older DWYT heals itself (see unixEnvContent).
+		{"HEADROOM_NO_CCR_RESPONSE_HANDLING", "1"},
 	}
 	// Forwarding targets keep the user's original upstream across port
 	// fallbacks. Existing target lines in the file are never dropped.

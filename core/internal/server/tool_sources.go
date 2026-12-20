@@ -136,6 +136,26 @@ func codebaseProcessArgs() []string {
 	return []string{"--ui=true", "--port", "{port}"}
 }
 
+// headroomProcessArgs returns the proxy launch arguments shared by the initial
+// registration (server.New) and every tool-source re-registration.
+//
+// --no-ccr-response-handling disables Headroom's server-side "buffered CCR"
+// path: with the headroom_retrieve tool present, the OpenAI handler otherwise
+// forces stream:false on the upstream request to resolve retrievals server-side
+// and re-synthesizes a stream. The OpenAI Responses API authenticated via
+// ChatGPT OAuth (Codex plan) rejects non-streaming requests with
+// 400 "Stream must be set to true", which broke GPT-6.x (ChatGPT login) in
+// OpenCode. Passing the flag on the command line — rather than relying on
+// HEADROOM_NO_CCR_RESPONSE_HANDLING being inherited from the daemon's
+// environment — keeps the fix durable across reinstall/sync and independent of
+// how the daemon was started. Retrieval is then resolved client-side by the
+// headroom_retrieve tool the OpenCode plugin exposes (upstream issue #3082).
+func headroomProcessArgs() []string {
+	// {port} must be a whole argument for ProcessManager's placeholder
+	// substitution (see codebaseProcessArgs).
+	return []string{"proxy", "--port", "{port}", "--no-ccr-response-handling"}
+}
+
 // applyToolSourceProcesses changes the launch target of long-lived Hub
 // services in an already-running daemon. previousSources must be captured
 // before the new setup is persisted so an unchanged save can remain a no-op
@@ -152,6 +172,7 @@ func (ds *DashboardServer) applyToolSourceProcesses(previousSources map[string]t
 		port = configuredHeadroomPort()
 	}
 	codebaseArgs := codebaseProcessArgs()
+	headroomArgs := headroomProcessArgs()
 
 	plans := []struct {
 		previous toolProcessSpec
@@ -162,8 +183,8 @@ func (ds *DashboardServer) applyToolSourceProcesses(previousSources map[string]t
 			next:     ds.toolProcessSpec("codebase", toolsource.ToolCodebase, config.ToolSources, codebaseHealthPath, 9749, codebaseArgs...),
 		},
 		{
-			previous: ds.toolProcessSpec("headroom", toolsource.ToolHeadroom, previousSources, "/health", port, "proxy", "--port", "{port}"),
-			next:     ds.toolProcessSpec("headroom", toolsource.ToolHeadroom, config.ToolSources, "/health", port, "proxy", "--port", "{port}"),
+			previous: ds.toolProcessSpec("headroom", toolsource.ToolHeadroom, previousSources, "/health", port, headroomArgs...),
+			next:     ds.toolProcessSpec("headroom", toolsource.ToolHeadroom, config.ToolSources, "/health", port, headroomArgs...),
 		},
 	}
 

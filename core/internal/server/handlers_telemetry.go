@@ -23,8 +23,12 @@ func (ds *DashboardServer) RecordUsage(u optimizer.Usage) error {
 	if ds.Telemetry == nil {
 		return nil
 	}
+	projectID := u.ProjectID
+	if projectID == "" {
+		projectID = ds.currentProjectID()
+	}
 	event := telemetry.RequestEvent{
-		ProjectID:                 ds.currentProjectID(),
+		ProjectID:                 projectID,
 		TaskID:                    u.TaskID,
 		Provider:                  u.Provider,
 		Model:                     u.Model,
@@ -290,7 +294,7 @@ func (ds *DashboardServer) apiTelemetryTaskComplete(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "task_id is required"})
 		return
 	}
-	if err := ds.Telemetry.CompleteTask(body.TaskID, ds.currentProjectID(),
+	if err := ds.Telemetry.CompleteTask(body.TaskID, ds.requestProjectID(c),
 		body.Success, body.TestsPass, time.Now()); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

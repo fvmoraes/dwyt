@@ -138,6 +138,10 @@ func (ds *DashboardServer) apiOptimizerUsage(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	// Attribute the report to the request-bound project, not the UI selection.
+	if u.ProjectID == "" {
+		u.ProjectID = ds.requestProjectID(c)
+	}
 	c.JSON(http.StatusOK, ds.Optimizer.ReportUsage(u))
 }
 

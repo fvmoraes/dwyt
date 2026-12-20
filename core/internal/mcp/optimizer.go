@@ -29,7 +29,7 @@ type OptimizerTools struct {
 // cold daemon start but short enough that a hung daemon does not stall the
 // agent's turn.
 func NewOptimizerTools() *OptimizerTools {
-	return &OptimizerTools{client: &http.Client{Timeout: 15 * time.Second}}
+	return &OptimizerTools{client: projectHTTPClient(15 * time.Second)}
 }
 
 // postJSON sends args as a JSON body and returns the pretty-printed response.

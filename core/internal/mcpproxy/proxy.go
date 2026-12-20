@@ -33,6 +33,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/fvmoraes/dwyt/internal/mcp"
 )
 
 // maxLineBuffer caps how many bytes the observer retains while waiting for a
@@ -325,6 +327,11 @@ func (r *HTTPReporter) loop() {
 			continue
 		}
 		req.Header.Set("Content-Type", "application/json")
+		// Attribute the observed call to this shim's bound project, not the
+		// daemon's UI-selected project (multi-project isolation).
+		if pid := mcp.ProjectIdentity(); pid != "" {
+			req.Header.Set(mcp.ProjectHeader, pid)
+		}
 		resp, err := r.client.Do(req)
 		if err != nil {
 			continue

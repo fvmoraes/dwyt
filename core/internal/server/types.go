@@ -115,15 +115,21 @@ type DashboardServer struct {
 	headroomCapsCache        *headroom.Capabilities
 	headroomInitTargetsCache map[string]headroomInitTarget
 	headroomMu               sync.RWMutex
-	projectMu             sync.RWMutex
-	sseClients            map[chan string]bool
-	sseProjectPaths       map[chan string]string
-	sseMu                 sync.Mutex
-	installMu             sync.Mutex
-	installStatus         map[string]string
-	installing            bool
-	indexProject          string
-	codebaseProgress      struct {
+	projectMu                sync.RWMutex
+	// projectVaults caches per-project Obsidian vaults for request-bound (MCP)
+	// operations so concurrent sessions on different projects never swap the
+	// single viewing vault. Keyed by cleaned project path; the viewing project
+	// reuses ProjectObsidian. Guarded by projectVaultsMu.
+	projectVaults    map[string]*brain.ProjectObsidian
+	projectVaultsMu  sync.Mutex
+	sseClients       map[chan string]bool
+	sseProjectPaths  map[chan string]string
+	sseMu            sync.Mutex
+	installMu        sync.Mutex
+	installStatus    map[string]string
+	installing       bool
+	indexProject     string
+	codebaseProgress struct {
 		mu       sync.Mutex
 		indexing bool
 		progress string

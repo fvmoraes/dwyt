@@ -762,9 +762,13 @@ func (g *Optimizer) PutRaw(content, kind, label string) (rawstore.Meta, error) {
 // reporting an unknown cached-token count as 0 would understate cache
 // effectiveness and overstate cost.
 type Usage struct {
-	TaskID   string `json:"task_id,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
+	TaskID string `json:"task_id,omitempty"`
+	// ProjectID binds the report to a specific project's telemetry. The daemon
+	// sets it from the request-bound project (X-Dwyt-Project); empty means the
+	// recorder falls back to the viewing project (legacy behavior).
+	ProjectID string `json:"project_id,omitempty"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
 	// Variant distinguishes model variants (e.g. a flash/mini edition) and
 	// Effort the reasoning-effort level the request ran with. Both are
 	// optional: the models-used view groups on model+variant+effort so two

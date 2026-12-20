@@ -884,17 +884,24 @@ func obsidianCallEstimate(files int, totalBytes int64) (saved, used int64) {
 	return saved, used
 }
 
-// recordMCPCall credits one observed MCP tool call to the active project's
-// usage ledger. The savings magnitude is per-call and bounded; the call is the
-// unit, so "savings only after the MCP is called" holds for every server.
+// recordMCPCall credits one observed MCP tool call to the viewing project's usage
+// ledger. Legacy/UI callers use it; request-bound callers pass their own project
+// via recordMCPCallForProject.
 func (ds *DashboardServer) recordMCPCall(server, tool string) {
+	ds.projectMu.RLock()
+	project := ds.DefaultProject
+	ds.projectMu.RUnlock()
+	ds.recordMCPCallForProject(server, tool, project)
+}
+
+// recordMCPCallForProject credits one observed MCP tool call to the given
+// project's usage ledger. The savings magnitude is per-call and bounded; the call
+// is the unit, so "savings only after the MCP is called" holds for every server.
+func (ds *DashboardServer) recordMCPCallForProject(server, tool, project string) {
 	_ = tool
 	if ds.Store == nil {
 		return
 	}
-	ds.projectMu.RLock()
-	project := ds.DefaultProject
-	ds.projectMu.RUnlock()
 	if project == "" {
 		return
 	}

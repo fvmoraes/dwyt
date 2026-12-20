@@ -78,6 +78,23 @@ func TestEntryContractSizeBudget(t *testing.T) {
 	}
 }
 
+// TestEntryContractIsFailOpen pins the fail-open principle: DWYT is an optional
+// enhancement, and the agent must fall back to native tools (never block) when a
+// DWYT component is unavailable. Appended at the end of the contract so the
+// existing prefix bytes stay cache-stable.
+func TestEntryContractIsFailOpen(t *testing.T) {
+	contract := dwytInstructions()
+	for _, want := range []string{
+		"DWYT enhances your workflow but is never required for it.",
+		"fall back to native tools",
+		"Never block, retry indefinitely, or let a DWYT failure stop the task.",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("entry contract is missing fail-open guidance %q", want)
+		}
+	}
+}
+
 // TestLawsAreNotPastedIntoClientInstructions pins the single-source rule:
 // the canonical laws live in docs/, the client block points at the runtime.
 // Canary phrases from docs/optimizer-law.md must NOT leak into the entry

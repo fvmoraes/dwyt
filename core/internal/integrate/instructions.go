@@ -217,6 +217,9 @@ func dwytInstructions() string {
 		"## Output discipline",
 		"Use `rtk` for supported test/build/git commands; it reduces shell output and never replaces Codebase. Use Headroom for verbose logs when available; otherwise compact with `dwyt_compact_tool_output` and retain raw output by reference.",
 		"Keep updates concise: status, files, validation, blockers. Do not truncate requested artifacts.",
+		"",
+		"## Fail-open: DWYT is optional",
+		"DWYT enhances your workflow but is never required for it. If any DWYT MCP or tool is unavailable, errors, or times out, fall back to native tools (shell, grep/read, provider-native features) and keep working. Never block, retry indefinitely, or let a DWYT failure stop the task. Use the MCP flow above only while the components respond.",
 	}, "\n") + "\n"
 }
 
