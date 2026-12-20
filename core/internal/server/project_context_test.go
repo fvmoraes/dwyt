@@ -240,3 +240,43 @@ func TestUsageAttributedToRequestProjectNotViewing(t *testing.T) {
 		t.Fatalf("viewing ledger must hold only tA, got %+v", aReqs)
 	}
 }
+
+// TestUISwitchDoesNotAffectBoundSession proves the core acceptance criterion: a
+// background session bound to project B keeps writing to B even while the UI
+// constantly switches the viewing project. The UI is a consumer, never the
+// authority for a session's execution context.
+func TestUISwitchDoesNotAffectBoundSession(t *testing.T) {
+	ds, _, b := setupTwoProjects(t)
+
+	for i := 0; i < 5; i++ {
+		// Simulate the UI switching the viewing project (and loading its vault).
+		viewing := t.TempDir()
+		if err := ds.Store.TouchProject(viewing); err != nil {
+			t.Fatal(err)
+		}
+		vault, err := brain.NewProjectObsidian(ds.DwytHome, viewing)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ds.projectMu.Lock()
+		ds.DefaultProject = viewing
+		ds.ProjectObsidian = vault
+		ds.projectMu.Unlock()
+
+		// The B-bound session is unaffected by the switch.
+		saveNote(t, ds, b, fmt.Sprintf("B-SWITCH-%d", i))
+	}
+
+	vaultB, err := ds.obsidianForProject(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if !vaultContains(vaultB, fmt.Sprintf("B-SWITCH-%d", i)) {
+			t.Fatalf("B vault missing B-SWITCH-%d after UI switches", i)
+		}
+	}
+	if vaultContains(ds.ProjectObsidian, "B-SWITCH-") {
+		t.Fatal("viewing vault contaminated by a B-bound session during UI switches")
+	}
+}

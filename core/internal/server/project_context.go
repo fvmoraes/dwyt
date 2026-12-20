@@ -98,7 +98,8 @@ func (ds *DashboardServer) requestObsidian(c *gin.Context) (*brain.ProjectObsidi
 // get their own vault and never swap the viewing pointer.
 func (ds *DashboardServer) obsidianForProject(path string) (*brain.ProjectObsidian, error) {
 	ds.projectMu.RLock()
-	if path == ds.DefaultProject && ds.ProjectObsidian != nil {
+	if path == ds.DefaultProject && ds.ProjectObsidian != nil &&
+		db.HashPath(ds.ProjectObsidian.ProjectPath) == db.HashPath(path) {
 		pb := ds.ProjectObsidian
 		ds.projectMu.RUnlock()
 		return pb, nil
