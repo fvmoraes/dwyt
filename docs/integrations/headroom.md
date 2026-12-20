@@ -108,6 +108,25 @@ never fatal to the daemon, the dashboard, or other services.
   predates native ChatGPT OAuth routing (< 0.36.5). No subscription is ever
   redirected to a pay-as-you-go endpoint by DWYT.
 
+## Buffered CCR and streaming-only upstreams
+
+DWYT spawns the proxy with `--no-ccr-response-handling` (and emits
+`HEADROOM_NO_CCR_RESPONSE_HANDLING=1` in `env.sh` / `env.ps1`). This disables
+Headroom's server-side "buffered CCR" path, which otherwise forces `stream:false`
+on the upstream request whenever `headroom_retrieve` is present so it can resolve
+retrievals server-side.
+
+The OpenAI Responses API authenticated via **ChatGPT OAuth (Codex plan)** requires
+`stream:true` and rejects non-streaming requests with `400 "Stream must be set to
+true"`. Without the opt-out, GPT-6.x with ChatGPT login never worked through the
+proxy in OpenCode. With it, retrieval is resolved client-side by the
+`headroom_retrieve` tool the OpenCode plugin exposes (upstream issue #3082).
+
+The flag is passed on the proxy command line (not only via the environment) so the
+behavior survives reinstall/sync and is independent of how the daemon was started.
+See [headroom-ccr-stream-fix.md](headroom-ccr-stream-fix.md) for the root cause,
+the integration repro, and the audit of related failure modes.
+
 ## Version management
 
 All managed dependencies are declared once in `internal/install/versions.go`

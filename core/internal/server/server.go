@@ -196,7 +196,7 @@ func New(port int, dwytBin, dwytHome, releaseVersion string) *DashboardServer {
 
 	headroomPort := configuredHeadroomPort()
 	headroomBin := toolPathFor(dwytBin, toolsource.ToolHeadroom, sources)
-	procmanInstance.Register("headroom", headroomBin, "/health", headroomPort, "proxy", "--port", "{port}")
+	procmanInstance.Register("headroom", headroomBin, "/health", headroomPort, headroomProcessArgs()...)
 
 	ds := &DashboardServer{
 		Port:                  port,

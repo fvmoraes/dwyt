@@ -143,7 +143,7 @@ func TestApplyToolSourceProcessesRollsBackEarlierServiceWhenLaterServiceFails(t 
 	runtimeState.SetToolSources(previousSources)
 	pm := procman.New(home)
 	pm.Register("codebase", oldCodebasePath, "/health", codebasePort, codebaseProcessArgs()...)
-	pm.Register("headroom", oldHeadroomPath, "/health", headroomPort, "proxy", "--port", "{port}")
+	pm.Register("headroom", oldHeadroomPath, "/health", headroomPort, headroomProcessArgs()...)
 	ds := &DashboardServer{
 		DwytBin:      t.TempDir(),
 		DwytHome:     home,
@@ -230,7 +230,7 @@ func startToolSourceTestServer(t *testing.T, headroomPath string) (*DashboardSer
 	runtimeState.SetToolSources(previousSources)
 	pm := procman.New(home)
 	pm.Register("codebase", toolsource.ManagedPath(binDir, toolsource.ToolCodebase), codebaseHealthPath, 9749, codebaseProcessArgs()...)
-	pm.Register("headroom", headroomPath, "/health", port, "proxy", "--port", "{port}")
+	pm.Register("headroom", headroomPath, "/health", port, headroomProcessArgs()...)
 	ds := &DashboardServer{
 		DwytBin:      binDir,
 		DwytHome:     home,

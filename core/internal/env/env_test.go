@@ -145,6 +145,40 @@ func TestUpdateHeadroomEnvContentPropagatesFallbackPort(t *testing.T) {
 	}
 }
 
+// TestEnvContentDisablesBufferedCCR asserts freshly generated env files carry
+// the buffered-CCR opt-out, so a reinstall/sync that regenerates env.sh does not
+// silently drop the workaround for the OpenAI ChatGPT-OAuth stream:false bug.
+func TestEnvContentDisablesBufferedCCR(t *testing.T) {
+	unix := unixEnvContent("/dwyt", "/dwyt/bin", "/dwyt/data", 8787)
+	if !strings.Contains(unix, "export HEADROOM_NO_CCR_RESPONSE_HANDLING=1") {
+		t.Fatalf("Unix env content missing buffered-CCR opt-out:\n%s", unix)
+	}
+	windows := windowsEnvContent(`C:\dwyt`, `C:\dwyt\bin`, `C:\dwyt\data`, 8787)
+	if !strings.Contains(windows, "$env:HEADROOM_NO_CCR_RESPONSE_HANDLING = '1'") {
+		t.Fatalf("Windows env content missing buffered-CCR opt-out:\n%s", windows)
+	}
+}
+
+// TestUpdateHeadroomEnvContentHealsBufferedCCROptOut asserts a port republish
+// adds the opt-out to an env file written by an older DWYT that predates it.
+func TestUpdateHeadroomEnvContentHealsBufferedCCROptOut(t *testing.T) {
+	oldUnix := "export HEADROOM_PORT=8787\n" +
+		"export OPENAI_BASE_URL=http://127.0.0.1:8787/v1\n" +
+		"export ANTHROPIC_BASE_URL=http://127.0.0.1:8787\n"
+	healed := updateHeadroomEnvContent(oldUnix, 8788, false)
+	if !strings.Contains(healed, "export HEADROOM_NO_CCR_RESPONSE_HANDLING=1") {
+		t.Fatalf("port republish did not heal buffered-CCR opt-out into legacy env:\n%s", healed)
+	}
+
+	oldWindows := "$env:HEADROOM_PORT = '8787'\r\n" +
+		"$env:OPENAI_BASE_URL = 'http://127.0.0.1:8787/v1'\r\n" +
+		"$env:ANTHROPIC_BASE_URL = 'http://127.0.0.1:8787'\r\n"
+	healedWin := updateHeadroomEnvContent(oldWindows, 8788, true)
+	if !strings.Contains(healedWin, "$env:HEADROOM_NO_CCR_RESPONSE_HANDLING = '1'") {
+		t.Fatalf("port republish did not heal buffered-CCR opt-out into legacy PowerShell env:\n%s", healedWin)
+	}
+}
+
 func TestSetHeadroomPortUpdatesRuntimeAndManagedEnvFile(t *testing.T) {
 	dir := t.TempDir()
 	name := "env.sh"
