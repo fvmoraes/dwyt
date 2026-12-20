@@ -126,7 +126,7 @@ func WriteHeadroomProxyConfig(projectPath string, headroomPort int, clients stri
 		return err
 	}
 
-	block := fmt.Sprintf("%s\n**Headroom proxy is ACTIVE** on http://127.0.0.1:%d — use OPENAI_BASE_URL and ANTHROPIC_BASE_URL env vars automatically.\n%s\n", markerStart, headroomPort, markerEnd)
+	block := fmt.Sprintf("%s\n**Headroom proxy is ACTIVE** on http://127.0.0.1:%d — compression is provider-agnostic. OpenCode uses the native transport plugin (original auth and endpoints preserved); other harnesses route via their configured base URLs. Do not double-compress: when native transport compression is active, skip manual MCP compression of the same content.\n%s\n", markerStart, headroomPort, markerEnd)
 	var firstErr error
 	appendBlock := func(path string) {
 		if err := appendMarkedBlock(path, block); err != nil && firstErr == nil {

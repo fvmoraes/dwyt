@@ -88,7 +88,7 @@ func ensurePythonOnPathWindows() {
 func installPythonMacOS() error {
 	brew, err := exec.LookPath("brew")
 	if err != nil {
-		return fmt.Errorf("homebrew (brew) não encontrado; instale o Python 3.10–3.12 manualmente")
+		return fmt.Errorf("homebrew (brew) não encontrado; instale o Python 3.11–3.13 manualmente")
 	}
 	fmt.Println("  → headroom: instalando Python 3.12 via Homebrew…")
 	if err := runWithTimeout(pythonInstallTimeout, brew, "install", "python@3.12"); err != nil {

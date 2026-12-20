@@ -10,6 +10,7 @@ import (
 	"github.com/fvmoraes/dwyt/internal/brain"
 	"github.com/fvmoraes/dwyt/internal/db"
 	"github.com/fvmoraes/dwyt/internal/dwytconfig"
+	"github.com/fvmoraes/dwyt/internal/headroom"
 	"github.com/fvmoraes/dwyt/internal/housekeeper"
 	"github.com/fvmoraes/dwyt/internal/memory"
 	"github.com/fvmoraes/dwyt/internal/optimizer"
@@ -59,6 +60,11 @@ type ToolDetail struct {
 	SavingsBasis      string                     `json:"savings_basis,omitempty"`
 	EstimationSource  string                     `json:"estimation_source,omitempty"`
 	Scope             string                     `json:"scope,omitempty"` // "project" | "global"
+	// Version is the installed tool version when reliably detected; Mode is
+	// the integration/optimization mode reported by the tool. Empty values
+	// mean "unavailable" and render as a dash, never as a guess.
+	Version string `json:"version,omitempty"`
+	Mode    string `json:"mode,omitempty"`
 }
 
 type DashboardServer struct {
@@ -103,7 +109,12 @@ type DashboardServer struct {
 	V5Config              dwytconfig.Config
 	HeadroomPort          int // effective port used by health/status/client wrappers
 	HeadroomRequestedPort int // configured port retained across transient fallbacks
-	headroomMu            sync.RWMutex
+	// headroomCapsCache caches the installed Headroom capability detection;
+	// headroomInitTargetsCache caches the discovered durable init targets.
+	// Both are invalidated after an install/upgrade of the managed binary.
+	headroomCapsCache        *headroom.Capabilities
+	headroomInitTargetsCache map[string]headroomInitTarget
+	headroomMu               sync.RWMutex
 	projectMu             sync.RWMutex
 	sseClients            map[chan string]bool
 	sseProjectPaths       map[chan string]string

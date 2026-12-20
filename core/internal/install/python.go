@@ -40,10 +40,10 @@ func isWindowsStorePythonStub(path string) bool {
 }
 
 // findCompatiblePython localiza um interpretador Python compatível com
-// headroom-ai. Versões 3.10–3.12 têm wheels disponíveis para todas as
-// dependências; 3.13+ frequentemente quebram (faltam wheels para libs com
-// extensões C). Em macOS isso costuma se manifestar como "no pip in venv"
-// quando o Homebrew default pula pra uma versão muito nova.
+// headroom-ai. O upstream exige Python ≥3.11 e publica wheels para 3.11–3.14;
+// DWYT valida a faixa 3.11–3.13 (3.12 é a preferida por ser a mais testada).
+// Em macOS, interpretadores muito novos do Homebrew já causaram "no pip in
+// venv" e pyexpat quebrado; o pre-flight abaixo continua cobrindo isso.
 //
 // Antes de retornar, valida que o interpretador tem `ensurepip` funcional e
 // que `xml.parsers.expat` carrega — em macOS+Homebrew o pyexpat às vezes
@@ -64,14 +64,14 @@ func findCompatiblePython() (string, error) {
 // findCompatiblePythonCommand is the command-aware counterpart to
 // findCompatiblePython.  Headroom uses it so Windows can invoke the py
 // launcher as `py -3.12`, rather than accidentally accepting py's default
-// interpreter (which may be Python 3.13+).
+// interpreter (which may be outside the supported range).
 func findCompatiblePythonCommand() (pythonCommand, error) {
 	python, anyCompatible, err := lookupCompatiblePythonCommand()
 	if err == nil {
 		return python, nil
 	}
 	// Só evita reinstalar quando uma versão compatível já foi localizada, mas
-	// falhou no pre-flight (ex.: pyexpat quebrado). Um Python 3.13+ instalado
+	// falhou no pre-flight (ex.: pyexpat quebrado). Um Python fora da faixa instalado
 	// não é compatível para este bootstrap e deve permitir a tentativa de
 	// instalar o 3.12 automaticamente.
 	if !anyCompatible {
@@ -95,10 +95,10 @@ func lookupCompatiblePython() (string, bool, error) {
 }
 
 // lookupCompatiblePythonCommand percorre os candidatos e devolve o primeiro
-// interpretador 3.10–3.12 que passa no pre-flight. anyCompatible indica se
+// interpretador 3.11–3.13 que passa no pre-flight. anyCompatible indica se
 // uma versão suportada foi localizada, mesmo que seu pre-flight falhe; isso
 // evita reinstalar um Python 3.12 local que precisa de reparo. Interpreters
-// 3.13+ não contam como compatíveis, para que o bootstrap possa instalar 3.12.
+// fora da faixa não contam como compatíveis, para que o bootstrap possa instalar 3.12.
 func lookupCompatiblePythonCommand() (pythonCommand, bool, error) {
 	return lookupCompatiblePythonCandidates(
 		pythonCandidatesForOS(runtime.GOOS),
@@ -113,7 +113,7 @@ func pythonCandidatesForOS(goos string) []pythonCommand {
 	if goos == "windows" {
 		// py is the most reliable launcher on Windows, but it must be told to
 		// select 3.12. Invoking bare `py` silently chooses the user's default
-		// Python, which is commonly 3.13+ after a system upgrade.
+		// Python, which may be outside the validated range after a system upgrade.
 		return []pythonCommand{
 			{bin: "py", prefixArgs: []string{"-3.12"}},
 			{bin: "python3.12"},
@@ -123,8 +123,8 @@ func pythonCandidatesForOS(goos string) []pythonCommand {
 	}
 	return []pythonCommand{
 		{bin: "python3.12"},
+		{bin: "python3.13"},
 		{bin: "python3.11"},
-		{bin: "python3.10"},
 		{bin: "python3"},
 		{bin: "python"},
 	}
@@ -177,12 +177,12 @@ func lookupCompatiblePythonCandidates(
 		return pythonCommand{}, anyCompatible, fmt.Errorf("nenhum Python compatível encontrado passou no pre-flight: %w\n%s",
 			lastErr, pythonRemediationHint())
 	}
-	return pythonCommand{}, false, fmt.Errorf("python 3.10–3.12 não encontrado no PATH\n%s", pythonRemediationHint())
+	return pythonCommand{}, false, fmt.Errorf("python 3.11–3.13 não encontrado no PATH\n%s", pythonRemediationHint())
 }
 
 func validatePythonVersion(major, minor int) error {
-	if major != 3 || minor < 10 || minor > 12 {
-		return fmt.Errorf("Python %d.%d não suportado para Headroom (requer 3.10–3.12)", major, minor)
+	if major != 3 || minor < 11 || minor > 13 {
+		return fmt.Errorf("Python %d.%d não suportado para Headroom (requer 3.11–3.13)", major, minor)
 	}
 	return nil
 }
@@ -216,10 +216,10 @@ func pythonRemediationHint() string {
 	case "linux":
 		return "  Tente: instale o pacote dev do Python (ex: apt install python3.12-venv) e libexpat1"
 	case "windows":
-		return "  Windows: instale o Python 3.10–3.12 de https://python.org (marque \"Add python.exe to PATH\")\n" +
+		return "  Windows: instale o Python 3.11–3.13 de https://python.org (marque \"Add python.exe to PATH\")\n" +
 			"  ou via winget: winget install Python.Python.3.12"
 	default:
-		return "  Reinstale o Python 3.10–3.12"
+		return "  Reinstale o Python 3.11–3.13"
 	}
 }
 

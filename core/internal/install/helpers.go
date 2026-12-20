@@ -48,7 +48,7 @@ func openDownloadWith(rawURL string, limit int64, client *http.Client) (*http.Re
 		return nil, fmt.Errorf("refusing insecure installer URL")
 	}
 	switch req.URL.Host {
-	case "api.github.com", "github.com", "raw.githubusercontent.com":
+	case "api.github.com", "github.com", "raw.githubusercontent.com", "pypi.org":
 	default:
 		return nil, fmt.Errorf("untrusted installer host %q", req.URL.Host)
 	}

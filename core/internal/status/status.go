@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -78,6 +79,14 @@ type HeadroomMetrics struct {
 	Port         int   `json:"port"`
 	TokensSaved  int64 `json:"tokens_saved"`
 	RequestsDone int64 `json:"requests_done"`
+	// Fields below are only populated when the proxy reports them reliably;
+	// absent values stay empty so the UI shows a dash instead of a fabricated
+	// zero. They describe the shared proxy, never a per-project attribution.
+	Mode         string   `json:"mode,omitempty"`
+	PrimaryModel string   `json:"primary_model,omitempty"`
+	Providers    []string `json:"providers,omitempty"`
+	InputTokens  int64    `json:"input_tokens,omitempty"`
+	OutputTokens int64    `json:"output_tokens,omitempty"`
 }
 
 const defaultHeadroomPort = 8787
@@ -388,6 +397,35 @@ func getHeadroomMetrics(port int, client *http.Client) *HeadroomMetrics {
 			if m.RequestsDone == 0 {
 				if v, ok := data["requests"].(float64); ok {
 					m.RequestsDone = int64(v)
+				}
+			}
+			// Integration context (Headroom 0.4x): optimization mode, the
+			// primary model and the providers actually observed by the proxy.
+			// "unknown" is the proxy's own placeholder and is not surfaced.
+			if sm, ok := data["summary"].(map[string]any); ok {
+				if v, ok := sm["mode"].(string); ok && v != "" {
+					m.Mode = v
+				}
+				if v, ok := sm["primary_model"].(string); ok && v != "" && v != "unknown" {
+					m.PrimaryModel = v
+				}
+			}
+			if rq, ok := data["requests"].(map[string]any); ok {
+				if bp, ok := rq["by_provider"].(map[string]any); ok && len(bp) > 0 {
+					providers := make([]string, 0, len(bp))
+					for name := range bp {
+						providers = append(providers, name)
+					}
+					sort.Strings(providers)
+					m.Providers = providers
+				}
+			}
+			if tk, ok := data["tokens"].(map[string]any); ok {
+				if v, ok := tk["input"].(float64); ok && v > 0 {
+					m.InputTokens = int64(v)
+				}
+				if v, ok := tk["output"].(float64); ok && v > 0 {
+					m.OutputTokens = int64(v)
 				}
 			}
 		}

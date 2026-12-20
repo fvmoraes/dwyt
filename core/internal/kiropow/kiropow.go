@@ -507,14 +507,18 @@ func steeringHeadroom() string {
 inclusion: manual
 ---
 
-# Headroom - API Proxy
+# Headroom - Optional Compression Layer
 
-Headroom is an auxiliary integration, not a source of DWYT policy.
+Headroom is an auxiliary integration, not a source of DWYT policy. It is
+provider-agnostic: compatibility follows the installed upstream release and
+its transport, never a specific provider or model.
 
 ## Detection
-Active when OPENAI_BASE_URL or ANTHROPIC_BASE_URL point to the local proxy.
-Never route Codex through Headroom when Codex is authenticated through
-ChatGPT/OAuth. If Headroom is inactive, use the standard endpoints.
+Active when the Headroom proxy is healthy, or when OpenCode loads the
+Headroom transport plugin (HEADROOM_ACTIVE=1 in shell env). Subscription
+auth (ChatGPT/Claude OAuth) is preserved by modern releases; only legacy
+Headroom builds require bypassing it. If Headroom is inactive or unhealthy,
+use the original endpoints and credentials unchanged.
 
 ## Status
 GET http://localhost:2737/api/services/headroom/status

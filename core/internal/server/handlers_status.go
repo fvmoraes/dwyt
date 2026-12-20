@@ -655,6 +655,9 @@ func (ds *DashboardServer) detailHeadroom() *ToolDetail {
 		d.UptimeSecs = -1
 		return d
 	}
+	if caps := ds.headroomCapabilities(); caps.Known {
+		d.Version = caps.Version.String()
+	}
 	hs := ds.ProcMan.Status("headroom")
 	if hs != nil && hs.Running {
 		d.UptimeSecs = 0
@@ -674,6 +677,11 @@ func (ds *DashboardServer) detailHeadroom() *ToolDetail {
 			d.TokensSaved = headroomTokensSaved(stats)
 			d.Requests = headroomRequests(stats)
 			d.CompressionPct = headroomCompressionPct(stats)
+			if sm, ok := stats["summary"].(map[string]interface{}); ok {
+				if mode, ok := sm["mode"].(string); ok && mode != "" {
+					d.Mode = mode
+				}
+			}
 			// A daemon-wide proxy counter has no project attribution: the raw
 			// values stay in the global detail, but the project projection
 			// exposes them only through scope "global" (never as project data).

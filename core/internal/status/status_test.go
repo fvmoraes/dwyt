@@ -154,3 +154,46 @@ func TestCommandOutputWithTimeoutBoundsHungTool(t *testing.T) {
 		t.Fatalf("hung tool probe took %s, want bounded execution", elapsed)
 	}
 }
+
+func TestGetHeadroomMetricsReportsIntegrationContextOnlyWhenPresent(t *testing.T) {
+	payload := `{
+		"persistent_savings":{"lifetime":{"tokens_saved":100}},
+		"requests":{"total":3,"by_provider":{"anthropic":2,"openai":1}},
+		"summary":{"mode":"cache","primary_model":"claude-sonnet-4"},
+		"tokens":{"input":5000,"output":800}
+	}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(payload))
+	}))
+	t.Cleanup(server.Close)
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+
+	metrics := getHeadroomMetrics(port, server.Client())
+	if !metrics.Running || metrics.Mode != "cache" || metrics.PrimaryModel != "claude-sonnet-4" {
+		t.Fatalf("integration context missing: %+v", metrics)
+	}
+	if metrics.InputTokens != 5000 || metrics.OutputTokens != 800 {
+		t.Fatalf("token counters missing: %+v", metrics)
+	}
+	if len(metrics.Providers) != 2 || metrics.Providers[0] != "anthropic" || metrics.Providers[1] != "openai" {
+		t.Fatalf("providers not sorted/parsed: %+v", metrics.Providers)
+	}
+}
+
+func TestGetHeadroomMetricsUnknownPlaceholderIsNotSurfaced(t *testing.T) {
+	payload := `{"summary":{"mode":"cache","primary_model":"unknown"},"tokens":{"input":0,"output":0}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(payload))
+	}))
+	t.Cleanup(server.Close)
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+
+	metrics := getHeadroomMetrics(port, server.Client())
+	if metrics.PrimaryModel != "" {
+		t.Fatalf("placeholder model must stay empty (dash in UI), got %q", metrics.PrimaryModel)
+	}
+	if metrics.InputTokens != 0 || metrics.OutputTokens != 0 || len(metrics.Providers) != 0 {
+		t.Fatalf("absent values must not be fabricated: %+v", metrics)
+	}
+}
