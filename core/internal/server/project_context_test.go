@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/fvmoraes/dwyt/internal/brain"
+	"github.com/fvmoraes/dwyt/internal/db"
+	"github.com/fvmoraes/dwyt/internal/optimizer"
 	"github.com/gin-gonic/gin"
 )
 
@@ -207,5 +209,34 @@ func TestConcurrentWritesToDistinctVaults(t *testing.T) {
 		if vaultContains(vaultB, fmt.Sprintf("A-MARKER-%d", i)) {
 			t.Fatalf("B vault contaminated with A-MARKER-%d", i)
 		}
+	}
+}
+
+// TestUsageAttributedToRequestProjectNotViewing proves telemetry follows the
+// request-bound project, not the UI selection: a report carrying B's project id
+// lands in B's ledger, while an unbound report keeps the legacy viewing project.
+func TestUsageAttributedToRequestProjectNotViewing(t *testing.T) {
+	ds, a, b := setupTwoProjects(t)
+
+	if err := ds.RecordUsage(optimizer.Usage{ProjectID: db.HashPath(b), TaskID: "tB", Provider: "p", Model: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ds.RecordUsage(optimizer.Usage{TaskID: "tA", Provider: "p", Model: "m"}); err != nil {
+		t.Fatal(err)
+	}
+
+	bReqs, err := ds.Telemetry.RecentRequests(db.HashPath(b), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aReqs, err := ds.Telemetry.RecentRequests(db.HashPath(a), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bReqs) != 1 || bReqs[0].TaskID != "tB" {
+		t.Fatalf("B ledger must hold only tB, got %+v", bReqs)
+	}
+	if len(aReqs) != 1 || aReqs[0].TaskID != "tA" {
+		t.Fatalf("viewing ledger must hold only tA, got %+v", aReqs)
 	}
 }

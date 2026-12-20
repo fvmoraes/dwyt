@@ -298,6 +298,6 @@ func (ds *DashboardServer) apiMCPUsage(c *gin.Context) {
 	// evidence of activity. Client-owned stdio traffic that bypasses DWYT still
 	// remains unknown rather than being inferred from configuration.
 	ds.noteMCPActivity(body.Server)
-	ds.recordMCPCall(body.Server, body.Tool)
+	ds.recordMCPCallForProject(body.Server, body.Tool, ds.requestProjectPath(c))
 	c.JSON(200, gin.H{"status": "ok"})
 }

@@ -50,6 +50,16 @@ func requestHasExplicitProject(c *gin.Context) bool {
 		strings.TrimSpace(c.Query("project")) != ""
 }
 
+// requestProjectID resolves the request-bound project's stable hash for telemetry
+// attribution. It never consults the UI selection when the caller bound a project.
+func (ds *DashboardServer) requestProjectID(c *gin.Context) string {
+	project := ds.requestProjectPath(c)
+	if project == "" {
+		return "unknown"
+	}
+	return db.HashPath(project)
+}
+
 // requestObsidian returns the vault for the request's project. With no explicit
 // project it returns the viewing vault (legacy/UI behavior). With an explicit
 // project it validates the identity and returns that project's vault, rejecting an

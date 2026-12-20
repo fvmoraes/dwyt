@@ -172,21 +172,30 @@ viewing-project behavior, so the UI and older clients are unchanged.
 - **Handlers wired to the request-bound vault/context:** `/obsidian/*`
   (status, search, save, save-context, summarize, open, open-dir), canonical
   list/upsert + memory compile, and memory briefing/handoff/lint.
+- **Telemetry attribution (Phase D, done):** `optimizer.Usage` carries `ProjectID`;
+  `apiOptimizerUsage` sets it from the request, `RecordUsage` and task-completion use
+  it (falling back to the viewing project only when unbound). Codebase/MCP usage:
+  the `mcp-proxy` reporter sends the bound project header and `apiMCPUsage` →
+  `recordMCPCallForProject` credits that project's ledger.
 - **Cross-project housekeeping guard:** a request-bound save on a non-viewing
   project does not trigger the viewing vault's session-close retention pass.
 - **Tests (all green, incl. `-race`):** resolution precedence; invalid/unregistered
   rejection with no fallback; a B-bound write does not contaminate the viewing
   project A (and vice versa); concurrent writes to distinct vaults stay isolated;
-  MCP header injection / unbound / explicit-wins.
+  usage attributed to the request project, not the viewing one; MCP header
+  injection / unbound / explicit-wins.
 - Startup-tax baseline raised deliberately for the fail-open instruction clause
   (2805 B/702 tok → 3174 B/794 tok).
 
 ### Remaining phases (not yet implemented)
-- **Optimizer telemetry attribution (Phase D):** `RecordUsage`/`currentProjectID`
-  resolve the viewing project through a context-less `UsageRecorder` callback;
-  threading the request project needs an interface change.
-- **Codebase concurrent index/query verification (Phase D)** across repos.
-- **Per-project housekeeping/retention** for non-viewing vaults (Phase C tail).
+- **Per-project retention** for non-viewing vaults (the housekeeper is bound to the
+  viewing vault; non-viewing vaults are isolated but not yet auto-pruned).
+- **Optimizer session/loop state keying** is by `task_id` only; distinct projects
+  reusing the same `task_id` (e.g. the `"default"` fallback) would share budget/stop
+  state. Key by project+task to fully isolate.
 - **`session_id` propagation + observability correlation (Phase E)** and full
   UI/viewing decoupling audit.
+- **Codebase concurrent index/query** is isolated inside the CBM binary (explicit
+  `project`/`repo_path`); DWYT's shim + usage attribution are now project-bound.
+  Verify concurrent cross-repo index/query end-to-end (Phase F).
 - **Validation matrix (§5)** end-to-end across harnesses/OS (Phase F).
