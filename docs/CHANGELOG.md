@@ -48,6 +48,35 @@ All notable changes to DWYT are documented here.
   Native Memory Intelligence counters on the Obsidian card. Validated at
   1920×768, 1920×1080, 1366×768, 768×1024 and 390×844 (PT/EN) with zero axe
   violations.
+- **Provider-agnostic Headroom integration** — compatibility now follows the
+  installed upstream release's capabilities, not hardcoded provider/client
+  restrictions. Codex with a ChatGPT subscription is supported on Headroom
+  ≥ 0.36.5 (the subscription endpoint is preserved — never redirected to
+  pay-as-you-go); only legacy releases skip it. OpenCode gains the
+  upstream-bundled native transport plugin (Headroom ≥ 0.41.0) registered in
+  the user config: every provider's original authentication and base URL is
+  preserved, with byte-exact backups, idempotent JSON/JSONC merge, reversible
+  removal, and graceful degradation to the original workflow when the
+  transport cannot be configured safely. Durable `init` targets are
+  discovered from the installed CLI, so new upstream targets work without a
+  DWYT change. Custom upstreams behind `OPENAI_BASE_URL`/`ANTHROPIC_BASE_URL`
+  (OpenRouter, DeepSeek, gateways, local inference) are preserved through
+  `OPENAI_TARGET_API_URL`/`ANTHROPIC_TARGET_API_URL` across port fallbacks.
+  Headroom telemetry additionally surfaces optimization mode, primary model,
+  observed providers and input/output counters only when the proxy reports
+  them (shared-proxy scope; absent values render as a dash). Python support
+  moves to 3.11–3.13 (upstream requires ≥ 3.11; 3.12 preferred). See
+  [Headroom integration](integrations/headroom.md). Validation: full Go suite
+  and mocked HTTP green; live authenticated end-to-end not executed.
+- **Central dependency version management** — managed tools (`headroom-ai`,
+  RTK, codebase-memory-mcp) are declared once with their official release
+  sources. Resolution order: explicit user pin (`DWYT_HEADROOM_VERSION`,
+  `DWYT_RTK_VERSION`, `DWYT_CBMCP_VERSION`) → latest stable upstream (PyPI
+  JSON / GitHub releases) → validated known-good fallback (Headroom 0.46.0),
+  so installs stay reproducible offline and rollback is a pin plus reinstall.
+  Discovery runs only in install/update flows — never at daemon startup — so
+  a slow or offline upstream cannot delay startup or force a disruptive
+  upgrade.
 
 ### Security
 
@@ -71,6 +100,13 @@ All notable changes to DWYT are documented here.
 - **`.gitignore` management is byte-exact** — CRLF/BOM preserved, duplicate
   and partial-marker files refused, repeated `dwyt .` runs leave mtime and
   hash untouched.
+- **Dependency discovery is supply-chain hardened** — version pins and
+  discovered versions are pattern-validated before reaching `pip` or download
+  URLs (no argument injection); yanked PyPI releases are rejected; metadata
+  and downloads use HTTPS only from allowlisted official hosts with validated
+  redirects and size-bounded responses. OpenCode config writes never rewrite
+  provider credentials or user-owned fields, and unparseable configs are
+  refused instead of overwritten.
 
 ### Fixes
 

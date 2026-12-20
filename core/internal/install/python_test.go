@@ -54,17 +54,17 @@ func TestLookupCompatiblePythonRejectsNewerVersionForHeadroomBootstrap(t *testin
 		[]pythonCommand{{bin: "python"}},
 		func(string) (string, error) { return "/mock/python", nil },
 		func(string) bool { return false },
-		func(pythonCommand) (int, int, bool) { return 3, 13, true },
+		func(pythonCommand) (int, int, bool) { return 3, 14, true },
 		func(pythonCommand) error {
 			validated = true
 			return nil
 		},
 	)
-	if err == nil || !strings.Contains(err.Error(), "Python 3.13 não suportado") {
-		t.Fatalf("expected unsupported Python 3.13 error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "Python 3.14 não suportado") {
+		t.Fatalf("expected unsupported Python 3.14 error, got %v", err)
 	}
 	if compatible {
-		t.Fatal("Python 3.13 must not block automatic installation of Python 3.12")
+		t.Fatal("Python 3.14 must not block automatic installation of Python 3.12")
 	}
 	if validated {
 		t.Fatal("pre-flight must not run for an unsupported Python version")
@@ -77,10 +77,11 @@ func TestHeadroomPythonVersionRange(t *testing.T) {
 		major, minor int
 		wantErr      bool
 	}{
-		{name: "lowest supported", major: 3, minor: 10},
-		{name: "highest supported", major: 3, minor: 12},
-		{name: "too old", major: 3, minor: 9, wantErr: true},
-		{name: "too new", major: 3, minor: 13, wantErr: true},
+		{name: "lowest supported", major: 3, minor: 11},
+		{name: "preferred", major: 3, minor: 12},
+		{name: "highest supported", major: 3, minor: 13},
+		{name: "too old", major: 3, minor: 10, wantErr: true},
+		{name: "too new", major: 3, minor: 14, wantErr: true},
 		{name: "wrong major", major: 4, minor: 0, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

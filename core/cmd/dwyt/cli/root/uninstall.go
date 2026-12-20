@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/fvmoraes/dwyt/internal/detect"
+	"github.com/fvmoraes/dwyt/internal/integrate"
 	"github.com/fvmoraes/dwyt/internal/platform"
 	"github.com/fvmoraes/dwyt/internal/security"
 )
@@ -131,6 +132,12 @@ func removeRTKData(home string) {
 
 func removeHeadroomData(home string) {
 	fmt.Println("  → Removing Headroom data...")
+	// Undo the OpenCode transport registration first, while the config is
+	// still attributable: restores the user's pre-integration backup when one
+	// exists, otherwise removes only the Headroom-owned plugin entry.
+	if err := integrate.RemoveOpenCodeTransport(integrate.OpenCodeConfigPath()); err != nil {
+		fmt.Printf("  ⚠ Failed to remove Headroom OpenCode transport: %v\n", err)
+	}
 	dirs := []string{
 		filepath.Join(home, ".headroom"),
 		filepath.Join(home, ".config", "headroom"),

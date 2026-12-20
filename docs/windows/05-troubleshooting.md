@@ -108,7 +108,7 @@ Stop-Process -Id <pid>
 
 ## Headroom didn't install
 
-Headroom needs Python 3.10–3.12 on PATH:
+Headroom needs Python 3.11–3.13 on PATH (3.12 preferred):
 
 ```powershell
 winget install Python.Python.3.12

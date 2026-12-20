@@ -74,7 +74,7 @@ func initUnix(dwytHome, dwytBin, dwytData, shellRC, loginRC string) error {
 }
 
 func unixEnvContent(dwytHome, dwytBin, dwytData string, headroomPort int) string {
-	return fmt.Sprintf(
+	content := fmt.Sprintf(
 		"export XDG_CACHE_HOME=%s\nexport DWYT_HOME=%s\nexport PATH=%s:$PATH\n"+
 			"# Headroom proxy — automatic compression of AI API calls\n"+
 			"export HEADROOM_PORT=%d\n"+
@@ -90,6 +90,14 @@ func unixEnvContent(dwytHome, dwytBin, dwytData string, headroomPort int) string
 		posixShellLiteral(fmt.Sprintf("http://127.0.0.1:%d", headroomPort)),
 		posixShellLiteral(path.Join(dwytHome, "codebase")),
 	)
+	// Preserve any custom upstream the user had behind the base URL variables
+	// so the proxy forwards to the original endpoint instead of silently
+	// redirecting traffic (and billing) to a default provider.
+	targets := UpstreamTargets(os.Environ(), headroomPort)
+	for _, key := range SortedTargetKeys(targets) {
+		content += fmt.Sprintf("export %s=%s\n", key, shellEnvValue(targets[key]))
+	}
+	return content
 }
 
 func posixShellLiteral(value string) string {
@@ -166,7 +174,7 @@ func initWindows(dwytHome, dwytBin, dwytData string) error {
 // literals. Go's %q escapes Windows backslashes (C:\\Users...), but PowerShell
 // does not interpret backslash escapes and would retain both slashes.
 func windowsEnvContent(dwytHome, dwytBin, dwytData string, headroomPort int) string {
-	return fmt.Sprintf(
+	content := fmt.Sprintf(
 		"$env:XDG_CACHE_HOME = %s\r\n"+
 			"$env:DWYT_HOME = %s\r\n"+
 			"$env:PATH = %s + ';' + $env:PATH\r\n"+
@@ -184,6 +192,11 @@ func windowsEnvContent(dwytHome, dwytBin, dwytData string, headroomPort int) str
 		powerShellLiteral(fmt.Sprintf("http://127.0.0.1:%d", headroomPort)),
 		powerShellLiteral(windowsPathJoin(dwytHome, "codebase")),
 	)
+	targets := UpstreamTargets(os.Environ(), headroomPort)
+	for _, key := range SortedTargetKeys(targets) {
+		content += fmt.Sprintf("$env:%s = %s\r\n", key, powerShellLiteral(targets[key]))
+	}
+	return content
 }
 
 func windowsPathJoin(base, name string) string {
@@ -202,12 +215,20 @@ func SetHeadroomPort(dwytHome string, port int) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("invalid Headroom port %d", port)
 	}
+	// Capture custom upstreams before the proxy rewrite overwrites the base
+	// URL variables in this process.
+	targets := UpstreamTargets(os.Environ(), port)
 	portText := strconv.Itoa(port)
 	for key, value := range map[string]string{
 		"HEADROOM_PORT":      portText,
 		"OPENAI_BASE_URL":    fmt.Sprintf("http://127.0.0.1:%d/v1", port),
 		"ANTHROPIC_BASE_URL": fmt.Sprintf("http://127.0.0.1:%d", port),
 	} {
+		if err := os.Setenv(key, value); err != nil {
+			return err
+		}
+	}
+	for key, value := range targets {
 		if err := os.Setenv(key, value); err != nil {
 			return err
 		}
@@ -229,11 +250,11 @@ func SetHeadroomPort(dwytHome string, port int) error {
 	if err != nil {
 		return err
 	}
-	updated := updateHeadroomEnvContent(string(content), port, windows)
+	updated := updateHeadroomEnvContent(string(content), port, windows, targets)
 	return os.WriteFile(envFile, []byte(updated), 0644)
 }
 
-func updateHeadroomEnvContent(content string, port int, windows bool) string {
+func updateHeadroomEnvContent(content string, port int, windows bool, targets ...map[string]string) string {
 	assignments := []struct {
 		name  string
 		value string
@@ -241,6 +262,16 @@ func updateHeadroomEnvContent(content string, port int, windows bool) string {
 		{"HEADROOM_PORT", strconv.Itoa(port)},
 		{"OPENAI_BASE_URL", fmt.Sprintf("http://127.0.0.1:%d/v1", port)},
 		{"ANTHROPIC_BASE_URL", fmt.Sprintf("http://127.0.0.1:%d", port)},
+	}
+	// Forwarding targets keep the user's original upstream across port
+	// fallbacks. Existing target lines in the file are never dropped.
+	for _, targetMap := range targets {
+		for _, key := range SortedTargetKeys(targetMap) {
+			assignments = append(assignments, struct {
+				name  string
+				value string
+			}{key, targetMap[key]})
+		}
 	}
 	for _, assignment := range assignments {
 		line := "export " + assignment.name + "=" + shellEnvValue(assignment.value)

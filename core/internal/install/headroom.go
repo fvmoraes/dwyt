@@ -49,7 +49,9 @@ func Headroom(dwytBin, dwytHome string) error {
 	if err := ensurePipInVenv(dwytHome, pipBin, pyBin); err != nil {
 		return err
 	}
-	if err := pipInstallHeadroom(dwytHome, pyBin); err != nil {
+	version := ResolveHeadroomVersion()
+	fmt.Printf("  → headroom-ai %s\n", version)
+	if err := pipInstallHeadroom(dwytHome, pyBin, version); err != nil {
 		return err
 	}
 	if _, err := os.Stat(hrBin); err != nil {
@@ -105,28 +107,34 @@ func ensurePipInVenv(workDir, pipBin, pyBin string) error {
 	return nil
 }
 
-// pipInstallHeadroom installs headroom-ai, preferring a prebuilt wheel and only
-// falling back to a source build when no compatible wheel exists for the
-// platform. The wheel path needs no build toolchain (it covers modern Linux
-// x86_64/arm64 and macOS Apple Silicon). The source path — required on Windows,
-// macOS Intel, and old/musl Linux, since headroom-ai is a Rust/maturin project
-// — first provisions the native toolchain (Rust + C/C++ linker) where it can.
+// pipInstallHeadroom installs the resolved headroom-ai version, preferring a
+// prebuilt wheel and only falling back to a source build when no compatible
+// wheel exists for the platform. The wheel path needs no build toolchain (it
+// covers modern Linux x86_64/arm64 and macOS Apple Silicon). The source path —
+// required on Windows, macOS Intel, and old/musl Linux, since headroom-ai is a
+// Rust/maturin project — first provisions the native toolchain (Rust + C/C++
+// linker) where it can.
+//
+// The version is pinned for the whole install (wheel attempt and source
+// fallback) so a release published mid-install cannot mix versions.
 //
 // `python -m pip` is used instead of the pip binary directly: `pip install
 // --upgrade pip` fails with OSError "[Errno 2] No such file or directory" when
 // pip tries to overwrite its own script while running; loading pip as a module
 // avoids that conflict.
-func pipInstallHeadroom(workDir, pyBin string) error {
+func pipInstallHeadroom(workDir, pyBin, version string) error {
 	if err := runPip(workDir, pyBin, "upgrade pip", "install", "--upgrade", "pip"); err != nil {
 		return err
 	}
+
+	requirement := "headroom-ai[proxy]==" + version
 
 	// Preferred: install headroom-ai from a prebuilt wheel (no toolchain). The
 	// --only-binary scope is limited to headroom-ai so its dependencies may
 	// still come from sdists as usual; we just refuse to *build headroom-ai
 	// itself* from source here.
-	if err := runPip(workDir, pyBin, "pip install headroom-ai[proxy] (wheel)",
-		"install", "--only-binary=headroom-ai", "headroom-ai[proxy]"); err == nil {
+	if err := runPip(workDir, pyBin, "pip install "+requirement+" (wheel)",
+		"install", "--only-binary=headroom-ai", requirement); err == nil {
 		return nil
 	}
 
@@ -135,8 +143,8 @@ func pipInstallHeadroom(workDir, pyBin string) error {
 	if err := ensureWindowsBuildTools(); err != nil {
 		return err
 	}
-	if err := runPip(workDir, pyBin, "pip install headroom-ai[proxy] (source)",
-		"install", "headroom-ai[proxy]"); err != nil {
+	if err := runPip(workDir, pyBin, "pip install "+requirement+" (source)",
+		"install", requirement); err != nil {
 		if runtime.GOOS == "windows" {
 			return fmt.Errorf("%w\n%s", err, windowsToolchainHint())
 		}

@@ -53,7 +53,7 @@ the other.
 |------|-------------|
 | curl or wget | Installer download |
 | Git | Dependency installation |
-| Python 3 | Headroom installation (auto-installed when missing) |
+| Python 3.11–3.13 | Headroom installation (auto-installed when missing) |
 
 The `dwyt` binary itself has no dependencies — it is a static Go
 executable with the React UI embedded.

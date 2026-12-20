@@ -29,7 +29,7 @@ func (ds *DashboardServer) apiSetupInstall(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	headroomSkipped := contains(config.Tools, "headroom") && !toolIsExternal(config, toolsource.ToolHeadroom) && !shouldInstallHeadroom(config)
+	headroomSkipped := contains(config.Tools, "headroom") && !toolIsExternal(config, toolsource.ToolHeadroom) && !shouldInstallHeadroom(config, ds.headroomCapabilities())
 
 	ds.installMu.Lock()
 	if ds.installing {
@@ -155,6 +155,11 @@ func (ds *DashboardServer) installTools(config Config, headroomSkipped bool, set
 			err = install.RTK(ds.DwytBin)
 		case "headroom":
 			err = install.Headroom(ds.DwytBin, ds.DwytHome)
+			if err == nil {
+				// The managed binary changed: re-detect capabilities before
+				// the next eligibility/configuration decision.
+				ds.invalidateHeadroomCapabilities()
+			}
 		case "obsidian":
 			err = ds.installObsidianBundle(setStatus)
 		case "obsidian-mcp":

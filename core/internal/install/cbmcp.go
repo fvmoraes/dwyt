@@ -37,7 +37,7 @@ func CBMCP(dwytBin string) error {
 		return fmt.Errorf("cbmcp: unsupported architecture %s", runtime.GOARCH)
 	}
 	binPath := CodebaseBinaryPath(dwytBin)
-	tag, err := latestGitHubTag(cbmcpRepo)
+	tag, err := resolveGitHubVersion(ToolRegistry["cbmcp"])
 	if err != nil {
 		return fmt.Errorf("cbmcp: %w", err)
 	}

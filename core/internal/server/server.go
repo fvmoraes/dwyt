@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/fvmoraes/dwyt/internal/brain"
-	"github.com/fvmoraes/dwyt/internal/codexauth"
 	"github.com/fvmoraes/dwyt/internal/db"
 	"github.com/fvmoraes/dwyt/internal/dwytconfig"
 	"github.com/fvmoraes/dwyt/internal/housekeeper"
@@ -318,6 +317,7 @@ func (ds *DashboardServer) setHeadroomPort(port int) {
 	ds.HeadroomPort = port
 	ds.headroomMu.Unlock()
 	status.SetHeadroomPort(port)
+	ds.propagateOpenCodeTransportPort(port)
 }
 
 // Codebase startup is owned exclusively by ServiceReconciler. Keeping the
@@ -661,135 +661,8 @@ func splitClients(clients string) []string {
 	return out
 }
 
-var headroomEligibleClientMap = map[string]bool{
-	"claude":  true,
-	"codex":   true,
-	"cursor":  true,
-	"copilot": true,
-}
-
-type headroomInitTarget struct {
-	name   string
-	global bool
-}
-
-// Headroom 0.37's `wrap` commands are interactive: they start their own
-// proxy and launch the selected CLI. The daemon owns the proxy through
-// ProcessManager, so it must use the non-interactive durable `init` command
-// instead. Cursor is intentionally absent because Headroom has no durable
-// init command for it; it requires the user to set its UI base URL.
-var headroomInitTargets = map[string]headroomInitTarget{
-	"claude":  {name: "claude"},
-	"codex":   {name: "codex"},
-	"copilot": {name: "copilot", global: true},
-}
-
-func shouldInstallHeadroom(cfg Config) bool {
-	return len(headroomEligibleClients(cfg)) > 0
-}
-
-func headroomEligibleClients(cfg Config) []string {
-	clientList := cfg.Ias
-	if len(clientList) == 0 {
-		clientList = cfg.Clients
-	}
-	// No selection means no eligible clients — Headroom is only relevant for
-	// the clients the user actually chose.
-
-	var result []string
-	seen := make(map[string]bool)
-	for _, c := range clientList {
-		c = strings.TrimSpace(c)
-		if c == "" || seen[c] {
-			continue
-		}
-		if !headroomEligibleClientMap[c] {
-			continue
-		}
-		if c == "codex" && codexauth.UsesChatGPTLogin() {
-			continue
-		}
-		seen[c] = true
-		result = append(result, c)
-	}
-	return result
-}
-
-// headroomInitArgs returns the safe, non-interactive durable setup command
-// for a client. Its explicit port keeps a client from being configured for
-// 8787 after ProcessManager selected a fallback.
-func headroomInitArgs(client string, port int) ([]string, bool) {
-	target, ok := headroomInitTargets[client]
-	if !ok || port < 1 || port > 65535 {
-		return nil, false
-	}
-	args := []string{"init"}
-	if target.global {
-		args = append(args, "--global")
-	}
-	args = append(args, "--port", strconv.Itoa(port), target.name)
-	return args, true
-}
-
-// headroomCommandEnv replaces all proxy endpoint variables in an inherited
-// environment. This is required even though `init` receives --port: helpers
-// invoked by Headroom and client-specific setup read these variables too.
-func headroomCommandEnv(base []string, port int) []string {
-	values := map[string]string{
-		"DWYT_HEADROOM_PORT": strconv.Itoa(port),
-		"HEADROOM_PORT":      strconv.Itoa(port),
-		"OPENAI_BASE_URL":    fmt.Sprintf("http://127.0.0.1:%d/v1", port),
-		"ANTHROPIC_BASE_URL": fmt.Sprintf("http://127.0.0.1:%d", port),
-	}
-	result := make([]string, 0, len(base)+len(values))
-	for _, entry := range base {
-		key, _, ok := strings.Cut(entry, "=")
-		if ok {
-			if _, replaced := values[strings.ToUpper(key)]; replaced {
-				continue
-			}
-		}
-		result = append(result, entry)
-	}
-	for _, key := range []string{"DWYT_HEADROOM_PORT", "HEADROOM_PORT", "OPENAI_BASE_URL", "ANTHROPIC_BASE_URL"} {
-		result = append(result, key+"="+values[key])
-	}
-	return result
-}
-
-func (ds *DashboardServer) configureHeadroomClients(projectPath string) {
-	headroomBin := ds.headroomPath()
-	if _, err := os.Stat(headroomBin); err != nil {
-		return
-	}
-	port := ds.headroomPort()
-	seen := make(map[string]bool)
-	for _, c := range splitClients(ds.clientsString()) {
-		if seen[c] {
-			continue
-		}
-		seen[c] = true
-		if c == "codex" && codexauth.UsesChatGPTLogin() {
-			log.Info("headroom init skipped for Codex ChatGPT login", log.Fields{"client": c})
-			continue
-		}
-		args, ok := headroomInitArgs(c, port)
-		if !ok {
-			if c == "cursor" {
-				log.Info("Headroom Cursor setup requires manual base URL", log.Fields{"client": c, "url": fmt.Sprintf("http://127.0.0.1:%d/v1", port)})
-			}
-			continue
-		}
-		cmd := launcherCommand(headroomBin, args...)
-		cmd.Dir = projectPath
-		cmd.Env = headroomCommandEnv(os.Environ(), port)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			log.Warn("headroom durable init failed", log.Fields{"client": c, "port": port, "error": err.Error(), "output": string(out)})
-		} else {
-			log.Info("headroom durable init", log.Fields{"client": c, "port": port})
-		}
-	}
-}
+// Headroom integration policy lives in headroom_integration.go: eligibility
+// is capability-driven (installed upstream release), not provider-driven.
 
 // v5ConfigResult pairs the loaded configuration with the load error, so New can
 // build everything from real values and still report a malformed file.

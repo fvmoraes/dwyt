@@ -54,7 +54,7 @@ func installRTKNative(binPath string) error {
 	if err != nil {
 		return err
 	}
-	version, err := latestGitHubTag("rtk-ai/rtk")
+	version, err := resolveGitHubVersion(ToolRegistry["rtk"])
 	if err != nil {
 		return fmt.Errorf("resolver versão do rtk: %w", err)
 	}

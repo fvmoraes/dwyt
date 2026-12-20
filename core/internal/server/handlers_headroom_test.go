@@ -28,7 +28,7 @@ func TestHeadroomInitArgsUseDurableNonInteractiveSetup(t *testing.T) {
 		{"copilot", []string{"init", "--global", "--port", "8788", "copilot"}},
 	}
 	for _, tc := range cases {
-		got, ok := headroomInitArgs(tc.client, 8788)
+		got, ok := headroomInitArgs(tc.client, 8788, fallbackHeadroomInitTargets)
 		if !ok || strings.Join(got, "\x00") != strings.Join(tc.want, "\x00") {
 			t.Fatalf("headroomInitArgs(%q) = %q, %v; want %q, true", tc.client, got, ok, tc.want)
 		}
@@ -38,7 +38,7 @@ func TestHeadroomInitArgsUseDurableNonInteractiveSetup(t *testing.T) {
 			}
 		}
 	}
-	if args, ok := headroomInitArgs("cursor", 8788); ok || args != nil {
+	if args, ok := headroomInitArgs("cursor", 8788, fallbackHeadroomInitTargets); ok || args != nil {
 		t.Fatalf("Cursor has no durable init and must not start a second proxy: %q, %v", args, ok)
 	}
 }
