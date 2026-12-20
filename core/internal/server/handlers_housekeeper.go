@@ -69,7 +69,11 @@ func (ds *DashboardServer) apiHousekeeperRun(c *gin.Context) {
 // The response carries token estimates so a caller can decide what to load
 // without fetching bodies it will then discard.
 func (ds *DashboardServer) apiCanonicalList(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(http.StatusOK, gin.H{"notes": []interface{}{}, "note": "no Obsidian vault"})
 		return
@@ -91,7 +95,11 @@ func (ds *DashboardServer) apiCanonicalList(c *gin.Context) {
 
 // apiCanonicalUpsert writes or updates one canonical note.
 func (ds *DashboardServer) apiCanonicalUpsert(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no Obsidian vault loaded"})
 		return
@@ -149,7 +157,11 @@ func (ds *DashboardServer) apiCanonicalUpsert(c *gin.Context) {
 // canonical memory without persisting the session itself. Agents call it when a
 // phase ends but the task continues.
 func (ds *DashboardServer) apiMemoryCompile(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no Obsidian vault loaded"})
 		return

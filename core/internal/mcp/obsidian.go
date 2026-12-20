@@ -92,7 +92,7 @@ type ObsidianTools struct {
 
 func NewObsidianTools() *ObsidianTools {
 	return &ObsidianTools{
-		client: &http.Client{Timeout: 10 * time.Second},
+		client: projectHTTPClient(10 * time.Second),
 	}
 }
 

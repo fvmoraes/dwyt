@@ -19,7 +19,11 @@ import (
 )
 
 func (ds *DashboardServer) apiObsidianStatus(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(400, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(200, gin.H{"status": "inactive", "active": false, "error": "no Obsidian vault loaded"})
 		return
@@ -74,7 +78,11 @@ func (ds *DashboardServer) apiObsidianSearch(c *gin.Context) {
 		maxTokensSet = true
 	}
 
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(400, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(200, gin.H{
 			"results":              []interface{}{},
@@ -159,7 +167,11 @@ func atoiOr(raw string, fallback int) int {
 }
 
 func (ds *DashboardServer) apiObsidianSave(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(400, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(400, gin.H{"error": "no Obsidian vault loaded"})
 		return
@@ -187,13 +199,21 @@ func (ds *DashboardServer) apiObsidianSave(c *gin.Context) {
 }
 
 func (ds *DashboardServer) apiObsidianSaveContext(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(400, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(400, gin.H{"error": "no Obsidian vault loaded"})
 		return
 	}
 
 	completed := false
+	// Session-close housekeeping runs against the housekeeper's (viewing) vault.
+	// Only trigger it for the viewing project; a request-bound save on a different
+	// project must not prune the viewing vault (cross-project side effect).
+	housekeepOnClose := !requestHasExplicitProject(c)
 	defer func() {
 		if completed {
 			ds.runSessionCloseHousekeeping(c)
@@ -223,7 +243,7 @@ func (ds *DashboardServer) apiObsidianSaveContext(c *gin.Context) {
 			return
 		}
 		ds.creditObsidianUsage()
-		completed = true
+		completed = housekeepOnClose
 		c.JSON(200, gin.H{
 			"status":  "saved",
 			"written": true,
@@ -273,7 +293,7 @@ func (ds *DashboardServer) apiObsidianSaveContext(c *gin.Context) {
 	if outcome.Written {
 		response["summary"] = pb.RebuildSummary()
 	}
-	completed = true
+	completed = housekeepOnClose
 	c.JSON(200, response)
 }
 
@@ -300,7 +320,11 @@ func (ds *DashboardServer) runSessionCloseHousekeeping(c *gin.Context) {
 }
 
 func (ds *DashboardServer) apiObsidianSummarize(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(400, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(400, gin.H{"error": "no Obsidian vault loaded"})
 		return
@@ -311,7 +335,11 @@ func (ds *DashboardServer) apiObsidianSummarize(c *gin.Context) {
 }
 
 func (ds *DashboardServer) apiObsidianOpen(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(400, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(400, gin.H{"error": "no Obsidian vault loaded"})
 		return
@@ -332,7 +360,11 @@ func (ds *DashboardServer) apiObsidianOpen(c *gin.Context) {
 }
 
 func (ds *DashboardServer) apiObsidianOpenDir(c *gin.Context) {
-	pb := ds.projectObsidian()
+	pb, perr := ds.requestObsidian(c)
+	if perr != nil {
+		c.JSON(400, gin.H{"error": perr.Error()})
+		return
+	}
 	if pb == nil {
 		c.JSON(400, gin.H{"error": "no Obsidian vault loaded"})
 		return

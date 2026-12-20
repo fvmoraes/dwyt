@@ -276,7 +276,7 @@ func (ds *DashboardServer) apiMemoryBriefing(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "memory engine unavailable"})
 		return
 	}
-	pid := ds.projectHashForPath(ds.defaultStatusProject())
+	pid := ds.projectHashForPath(ds.requestProjectPath(c))
 	if pid == "" {
 		c.JSON(http.StatusOK, gin.H{"available": false, "reason": "no registered project"})
 		return
@@ -297,7 +297,7 @@ func (ds *DashboardServer) apiMemoryHandoff(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "memory engine unavailable"})
 		return
 	}
-	pid := ds.projectHashForPath(ds.defaultStatusProject())
+	pid := ds.projectHashForPath(ds.requestProjectPath(c))
 	if pid == "" {
 		c.JSON(http.StatusOK, gin.H{"available": false, "reason": "no registered project"})
 		return
@@ -336,7 +336,7 @@ func (ds *DashboardServer) apiMemoryLint(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "memory engine unavailable"})
 		return
 	}
-	pid := ds.projectHashForPath(ds.defaultStatusProject())
+	pid := ds.projectHashForPath(ds.requestProjectPath(c))
 	if pid == "" {
 		c.JSON(http.StatusOK, gin.H{"available": false, "reason": "no registered project"})
 		return

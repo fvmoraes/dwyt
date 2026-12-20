@@ -152,5 +152,41 @@ preserved; no functional/visual/performance regression.
 - **Streaming fix** (`../integrations/headroom-ccr-stream-fix.md`): independent,
   already shipped on `fix/headroom-ccr-stream-flip`.
 
-**Not yet implemented:** Phases B–F. This document records the confirmed root cause
-and the plan; implementation proceeds phase-by-phase with tests.
+---
+
+## 7. Implemented this pass (Phase B + C core, obsidian/memory path)
+
+Backward-compatible: requests **without** an explicit project keep the legacy
+viewing-project behavior, so the UI and older clients are unchanged.
+
+- **MCP client binding + propagation** (`internal/mcp/project.go`): the MCP instance
+  binds its project at startup (`DWYT_PROJECT_PATH` override, else the launch cwd)
+  and injects `X-Dwyt-Project` on every daemon request via a `RoundTripper`.
+  Wired into `NewObsidianTools` and `NewOptimizerTools`.
+- **Daemon resolution + guardrail** (`internal/server/project_context.go`):
+  `requestProjectPath` (header > `project` query > viewing default),
+  `requestObsidian` (validates an explicit project — exists, is a dir, registered —
+  and rejects invalid/unregistered for that operation only, never substituting
+  another vault), and `obsidianForProject` (per-project vault registry; the viewing
+  project reuses the loaded `ProjectObsidian`).
+- **Handlers wired to the request-bound vault/context:** `/obsidian/*`
+  (status, search, save, save-context, summarize, open, open-dir), canonical
+  list/upsert + memory compile, and memory briefing/handoff/lint.
+- **Cross-project housekeeping guard:** a request-bound save on a non-viewing
+  project does not trigger the viewing vault's session-close retention pass.
+- **Tests (all green, incl. `-race`):** resolution precedence; invalid/unregistered
+  rejection with no fallback; a B-bound write does not contaminate the viewing
+  project A (and vice versa); concurrent writes to distinct vaults stay isolated;
+  MCP header injection / unbound / explicit-wins.
+- Startup-tax baseline raised deliberately for the fail-open instruction clause
+  (2805 B/702 tok → 3174 B/794 tok).
+
+### Remaining phases (not yet implemented)
+- **Optimizer telemetry attribution (Phase D):** `RecordUsage`/`currentProjectID`
+  resolve the viewing project through a context-less `UsageRecorder` callback;
+  threading the request project needs an interface change.
+- **Codebase concurrent index/query verification (Phase D)** across repos.
+- **Per-project housekeeping/retention** for non-viewing vaults (Phase C tail).
+- **`session_id` propagation + observability correlation (Phase E)** and full
+  UI/viewing decoupling audit.
+- **Validation matrix (§5)** end-to-end across harnesses/OS (Phase F).
