@@ -2,7 +2,9 @@ package env
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -89,8 +91,15 @@ func TestUnixEnvContentPreservesCustomUpstream(t *testing.T) {
 
 func TestSetHeadroomPortPreservesCustomUpstreamAcrossFallback(t *testing.T) {
 	dir := t.TempDir()
-	file := dir + "/env.sh"
-	if err := os.WriteFile(file, []byte(unixEnvContent(dir, dir+"/bin", dir+"/data", 8787)), 0644); err != nil {
+	// SetHeadroomPort updates the platform's managed env file: env.sh on
+	// Unix, env.ps1 on Windows. The fixture must exercise the same file.
+	windows := runtime.GOOS == "windows"
+	name, content := "env.sh", unixEnvContent(dir, dir+"/bin", dir+"/data", 8787)
+	if windows {
+		name, content = "env.ps1", windowsEnvContent(dir, dir+`\bin`, dir+`\data`, 8787)
+	}
+	file := filepath.Join(dir, name)
+	if err := os.WriteFile(file, []byte(content), 0644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HEADROOM_PORT", "8787")
@@ -106,12 +115,17 @@ func TestSetHeadroomPortPreservesCustomUpstreamAcrossFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content := string(data)
-	if !containsLine(content, "export OPENAI_BASE_URL=http://127.0.0.1:8788/v1") {
-		t.Fatalf("proxy port not propagated:\n%s", content)
+	got := string(data)
+	wantPort, wantTarget := "export OPENAI_BASE_URL=http://127.0.0.1:8788/v1", "export OPENAI_TARGET_API_URL=https://api.deepseek.com/v1"
+	if windows {
+		wantPort = "$env:OPENAI_BASE_URL = 'http://127.0.0.1:8788/v1'"
+		wantTarget = "$env:OPENAI_TARGET_API_URL = 'https://api.deepseek.com/v1'"
 	}
-	if !containsLine(content, "export OPENAI_TARGET_API_URL=https://api.deepseek.com/v1") {
-		t.Fatalf("custom upstream lost on port fallback:\n%s", content)
+	if !containsLine(got, wantPort) {
+		t.Fatalf("proxy port not propagated:\n%s", got)
+	}
+	if !containsLine(got, wantTarget) {
+		t.Fatalf("custom upstream lost on port fallback:\n%s", got)
 	}
 }
 

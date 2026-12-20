@@ -38,6 +38,12 @@ func TestOpenCodePluginDirFollowsLauncherSymlink(t *testing.T) {
 	home := t.TempDir()
 	venv := filepath.Join(home, "headroom-venv-123")
 	dist := writeFakeVenvPlugin(t, venv)
+	// macOS temp dirs live under /var, a symlink to /private/var; the
+	// resolver returns the fully evaluated path, so the expectation must
+	// be resolved the same way.
+	if resolved, err := filepath.EvalSymlinks(dist); err == nil {
+		dist = resolved
+	}
 
 	binDir := filepath.Join(venv, "bin")
 	if err := os.MkdirAll(binDir, 0755); err != nil {
