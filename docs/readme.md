@@ -29,6 +29,7 @@ than copying them.
 
 - [Release process](operations/release-process.md)
 - [Changelog](CHANGELOG.md)
+- [Headroom integration](integrations/headroom.md)
 - [Kiro Power](integrations/kiro-power.md)
 
 ## Platforms

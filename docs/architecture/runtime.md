@@ -19,7 +19,10 @@ housekeeper_start
 
 Headroom lifecycle is deliberately outside that sequence. The ServiceReconciler
 owns its start, health, adoption, and recovery decisions independently after the
-dashboard binds, so no parallel probe bypasses that ownership.
+dashboard binds, so no parallel probe bypasses that ownership. Headroom
+capability detection (installed version, durable `init` targets) is cached per
+daemon lifetime and refreshed after an install; upstream version discovery runs
+only in install/update flows, never at startup.
 
 A background failure is logged and isolated. It does not take the daemon down.
 Housekeeper startup remains last so a deep pass cannot race a vault migration.
@@ -73,7 +76,7 @@ is degraded. The dashboard reports both facts instead of forcing one color.
 |---|---:|---|
 | Dashboard | 2737 | The Core binds this before optional work begins. |
 | Codebase | 9749 | The daemon serves the UI on the port persisted by codebase-memory-mcp (default 9749). DWYT probes 9749–9753 with identity validation and adopts the healthy daemon; the discovered endpoint is published to runtime state. |
-| Headroom | 8787 | Tries 8788–8791 when occupied; the effective port is written to runtime state, dashboard, and managed `env.sh` or `env.ps1`. |
+| Headroom | 8787 | Tries 8788–8791 when occupied; the effective port is written to runtime state, dashboard, managed `env.sh` or `env.ps1`, and any registered OpenCode transport entry. |
 
 The same lifecycle contract applies on Linux, macOS, and Windows. Platform-specific
 installation and troubleshooting are in the [Linux](../linux/readme.md),

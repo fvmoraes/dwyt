@@ -9,13 +9,19 @@ its source and limits remain visible.
 | Tool | Source | Provenance |
 |---|---|---|
 | RTK | `rtk gain` and `rtk gain --project` | Observed tool counter |
-| Headroom | Headroom `/stats` | Observed tool counter when available |
+| Headroom | Headroom `/stats` (shared proxy, scope `global`) | Observed tool counter when available |
 | Codebase MCP | Index metadata such as nodes and edges | Estimated local model |
 | Obsidian MCP | Vault markdown count and bytes | Estimated local model |
 
 The global summary remains defensive when a tool is inactive, unindexed, empty, or
 returns an older response. A missing value is displayed as unavailable, not as a
 fabricated zero.
+
+Headroom's integration context — optimization mode, primary model, observed
+providers, and input/output token counters — is surfaced only when the proxy
+reports it reliably; the proxy's `"unknown"` model placeholder is not shown.
+These counters describe the single shared proxy and are never attributed to a
+project. See the [Headroom integration](../integrations/headroom.md).
 
 ## Request telemetry provenance
 

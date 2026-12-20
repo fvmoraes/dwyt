@@ -212,9 +212,9 @@ Its dashboard card sits next to the **Current Session** card, which reports the 
 
 ![Context Optimizer card](docs/images/card-optimizer.png)
 
-### Headroom — compatible API compression
+### Headroom — provider-agnostic API compression
 
-A proxy/cache optimization for compatible AI clients. DWYT owns the proxy through its ProcessManager and configures supported clients with Headroom's non-interactive, durable `init` command rather than interactive `wrap` commands. Codex authenticated through ChatGPT/OAuth is skipped. Headroom is an optimization only; it is not memory and not a source of code truth. If installed but inactive, DWYT reports it as `installed (launch on demand)` instead of a critical error.
+A proxy/cache optimization for AI clients, provider-agnostic by design: compatibility follows the installed upstream release's capabilities, never a provider or model allowlist. DWYT owns the proxy through its ProcessManager and configures supported clients with Headroom's non-interactive, durable `init` command rather than interactive `wrap` commands. OpenCode uses Headroom's native transport plugin, which preserves every provider's original authentication and endpoints. Codex authenticated through a ChatGPT subscription is supported on modern releases (≥ 0.36.5) and skipped only on legacy builds without OAuth routing. Headroom is an optimization only; it is not memory and not a source of code truth. If installed but inactive, DWYT reports it as `installed (launch on demand)` instead of a critical error. See the [Headroom integration guide](docs/integrations/headroom.md).
 
 ![Headroom card](docs/images/card-headroom.png)
 
@@ -245,7 +245,7 @@ On first run, the UI opens the Setup Wizard. **Obsidian is mandatory** and pre-s
 
 ![Setup wizard — location, tools and AI harness](docs/images/setup-wizard.png)
 
-Click **Install →** and DWYT downloads and configures Codebase, Headroom, and RTK. It generates instruction files for each selected AI client. Once the proxy is healthy, DWYT runs the supported non-interactive `headroom init` setup; Codex Headroom setup only runs for API-key login. It then starts services and opens the Dashboard.
+Click **Install →** and DWYT downloads and configures Codebase, Headroom, and RTK. It generates instruction files for each selected AI client. Once the proxy is healthy, DWYT runs the supported non-interactive `headroom init` setup and registers the native transport plugin for OpenCode; Codex setup runs for API-key login and, on Headroom ≥ 0.36.5, for ChatGPT subscription login too. It then starts services and opens the Dashboard.
 
 ---
 
@@ -450,7 +450,7 @@ See [Kiro Power](docs/integrations/kiro-power.md).
 
 ## Headroom — technical details
 
-Headroom requests port 8787 by default when `dwyt .` starts it. If that port is occupied, DWYT selects the first free port from 8788 through 8791 and publishes the effective port to the dashboard, runtime state, and managed environment file. New terminals should source the updated `env.sh` (Linux/macOS) or `env.ps1` (Windows) before launching a client.
+Headroom requests port 8787 by default when `dwyt .` starts it. If that port is occupied, DWYT selects the first free port from 8788 through 8791 and publishes the effective port to the dashboard, runtime state, managed environment file, and any registered OpenCode transport entry. New terminals should source the updated `env.sh` (Linux/macOS) or `env.ps1` (Windows) before launching a client.
 
 The `env.sh` injected into your shell RC (Linux / macOS) exports the effective port, for example:
 
@@ -468,17 +468,22 @@ $env:OPENAI_BASE_URL = "http://127.0.0.1:8787/v1"
 $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:8787"
 ```
 
-After the proxy is healthy, DWYT runs Headroom's non-interactive durable setup for the selected eligible clients. It does **not** use `headroom wrap` or `headroom unwrap`, because `wrap` starts its own interactive proxy and CLI process. Codex with ChatGPT/OAuth login is skipped; Codex setup only runs for API-key login.
+If your previous base URL pointed at a custom upstream (OpenRouter, DeepSeek, a gateway, a local inference server, …), DWYT preserves it in `OPENAI_TARGET_API_URL` / `ANTHROPIC_TARGET_API_URL` so the proxy forwards there — no request is silently redirected to a different provider or billing endpoint. An explicit target variable you set yourself always wins.
+
+After the proxy is healthy, DWYT runs Headroom's non-interactive durable setup for the selected eligible clients. It does **not** use `headroom wrap` or `headroom unwrap`, because `wrap` starts its own interactive proxy and CLI process. Codex with a ChatGPT subscription is set up on Headroom ≥ 0.36.5 (which preserves the subscription endpoint); only legacy releases without OAuth routing skip it.
 
 ### Headroom client setup
 
 | DWYT client | Headroom setup |
 |-------------|----------------|
 | Claude Code | `headroom init --port <effective-port> claude` |
-| Codex (API-key login) | `headroom init --port <effective-port> codex` |
+| Codex (API-key or ChatGPT login) | `headroom init --port <effective-port> codex` (ChatGPT login requires Headroom ≥ 0.36.5) |
 | GitHub Copilot | `headroom init --global --port <effective-port> copilot` |
+| OpenCode | Native transport plugin registered in the user config (Headroom ≥ 0.41.0); original provider auth and endpoints preserved |
 | Cursor | Set its base URL manually to `http://127.0.0.1:<effective-port>/v1`; Headroom has no durable Cursor `init` command. |
-| Kiro / OpenCode / Windsurf / Continue | Managed environment variables only; no native Headroom `init` command. |
+| Kiro / Windsurf / Continue | Managed environment variables only; no native Headroom `init` command. |
+
+Durable `init` targets are discovered from the installed CLI, so new upstream targets work without a DWYT update. Headroom versions are resolved at install time (user pin `DWYT_HEADROOM_VERSION` → latest stable on PyPI → known-good fallback), never at daemon startup. Full details: [Headroom integration](docs/integrations/headroom.md).
 
 ### Startup healthcheck and timeout
 
@@ -515,7 +520,7 @@ Managed by the internal **ProcessManager**:
 | Tool | Required for |
 |------|-------------|
 | Obsidian | **Mandatory** — primary knowledge engine (app optional, vault always works) |
-| Python 3 | Headroom installation |
+| Python 3.11–3.13 | Headroom installation (3.12 preferred) |
 | curl or wget | Installer download (Linux / macOS) |
 | PowerShell 5.1+ | Installer download (Windows — built in; no Git Bash / WSL needed) |
 | Git | Dependency installation |
@@ -545,6 +550,7 @@ platforms.
 | [Obsidian Law](docs/laws/obsidian-law.md) | Durable memory and task-handoff workflow |
 | [Tokens saved and provenance](docs/metrics/tokens-saved.md) | Observed, estimated, counterfactual, and unsupported measurements |
 | [Benchmarks](docs/metrics/benchmarks.md) | Harness limits, startup tax, serial measurement, and evidence policy |
+| [Headroom integration](docs/integrations/headroom.md) | Capability-driven compatibility, transport modes, auth preservation, version management |
 | [Kiro Power](docs/integrations/kiro-power.md) | Power paths, MCP behavior, and stage-scoped guidance |
 | [Release process](docs/operations/release-process.md) | Automated releases and SemVer conventions |
 | [Changelog](docs/CHANGELOG.md) | Notable changes per release |
@@ -557,5 +563,5 @@ platforms.
 - [DWYT](https://github.com/fvmoraes/dwyt)
 - [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp)
 - [RTK](https://github.com/rtk-ai/rtk)
-- [Headroom](https://github.com/chopratejas/headroom)
+- [Headroom](https://github.com/headroomlabs-ai/headroom)
 - [Obsidian](https://obsidian.md) — Project vault

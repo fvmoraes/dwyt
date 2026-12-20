@@ -15,9 +15,12 @@ These are the three first-party MCP servers documented by DWYT:
 | `dwyt_obsidian` | Canonical knowledge, decisions, task handoff, session memory, lifecycle | Code structure or context-budget policy |
 | `dwyt_codebase` | Symbols, dependencies, routes, call paths, impact, and source snippets | Memory history or context-budget policy |
 
-RTK is a terminal CLI, not an MCP. Headroom is an optional transport proxy, not a
-source of truth. The Housekeeper and Memory Compiler are daemon capabilities that
-manage the Brain's lifecycle and consolidate durable knowledge.
+RTK is a terminal CLI, not an MCP. Headroom is an optional, provider-agnostic
+transport proxy, not a source of truth; compatibility follows the installed
+upstream release's capabilities, never a provider allowlist (see the
+[Headroom integration](../integrations/headroom.md)). The Housekeeper and Memory
+Compiler are daemon capabilities that manage the Brain's lifecycle and
+consolidate durable knowledge.
 
 ## Ownership model
 
@@ -41,7 +44,9 @@ operational logs and sessions may expire only after reusable knowledge is promot
   notes are protected from automatic deletion.
 - **Code graph state** is current structural evidence and is retrieved on demand.
 - **Transport state** remains optional: Headroom availability never defines whether
-  project knowledge or code structure is true.
+  project knowledge or code structure is true. When Headroom is absent or its
+  transport cannot be configured safely, clients keep their original endpoints
+  and credentials unchanged.
 
 ## Read the focused contracts
 

@@ -49,7 +49,8 @@ The Power explains the role of each capability in its applicable task stage:
 - use Codebase for structural code questions;
 - retrieve and save durable task context through Obsidian;
 - use RTK for shell output when a command is needed;
-- use Headroom only for compatible clients, never for Codex ChatGPT/OAuth;
+- use Headroom for compatible clients; Codex ChatGPT/OAuth is preserved on
+  modern releases and skipped only on legacy builds without OAuth routing;
 - preserve vaults and user-owned configuration outside DWYT-managed blocks.
 
 This is stage-scoped collaboration, not a global priority order. For the durable

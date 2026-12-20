@@ -7,7 +7,7 @@ DWYT has full native support on Windows. The installer is native PowerShell —
 
 - Windows 10/11 (x64 or ARM64)
 - PowerShell 5.1+ (built in) or PowerShell 7+
-- Optional: [Python 3.10–3.12](https://python.org) for the Headroom proxy
+- Optional: [Python 3.11–3.13](https://python.org) for the Headroom proxy (3.12 preferred)
   (`winget install Python.Python.3.12`)
 
 ## One-line install (recommended)
